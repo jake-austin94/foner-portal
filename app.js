@@ -732,6 +732,62 @@ async function viewCallDetail(id) {
   return shell("calls", detail);
 }
 
+// ---------- voice picker ----------
+const VOICES = [
+  { key: "georgia", name: "Georgia", gender: "Female", blurb: "Warm and friendly" },
+  { key: "jodi", name: "Jodi", gender: "Female", blurb: "Clear and British" },
+  { key: "cora", name: "Cora", gender: "Female", blurb: "Clear and polished" },
+  { key: "sarah", name: "Sarah", gender: "Female", blurb: "Professional" },
+  { key: "jessica", name: "Jessica", gender: "Female", blurb: "Calm and steady" },
+  { key: "ollie", name: "Ollie", gender: "Male", blurb: "Natural and relaxed" },
+  { key: "archer", name: "Archer", gender: "Male", blurb: "Conversational" },
+  { key: "nathaniel", name: "Nathaniel", gender: "Male", blurb: "Natural and stylish" },
+  { key: "alyx", name: "Alyx", gender: "Male", blurb: "Vibrant and expressive" },
+  { key: "james", name: "James", gender: "Male", blurb: "Professional British" },
+];
+const voiceUrl = (key) => `${SUPABASE_URL}/storage/v1/object/public/voice-samples/${key}.mp3`;
+let voiceAudio = null, voicePlaying = null;
+function voiceCard(v, chosen) {
+  const on = chosen === v.key;
+  return `<div class="voice${on ? " on" : ""}">
+    <button class="btn icon voice-play" type="button" data-voice-play="${v.key}" aria-label="Play ${esc(v.name)}">${I.play || "&#9658;"}</button>
+    <div class="voice-name"><strong>${esc(v.name)}</strong><span class="muted small">${esc(v.blurb)}</span></div>
+    ${on ? '<span class="chip st-done">Your voice</span>' : `<button class="btn small" type="button" data-voice-pick="${v.key}">Use this voice</button>`}
+  </div>`;
+}
+function voiceSection(c) {
+  const chosen = c?.chosen_voice || null;
+  const group = (g) => `<h3 class="voice-group">${g} voices</h3><div class="card">${VOICES.filter((v) => v.gender === g).map((v) => voiceCard(v, chosen)).join("")}</div>`;
+  return `<section class="section" aria-labelledby="v-h">
+      <div class="section-head"><h2 id="v-h">Choose a voice</h2></div>
+      <p class="muted small" style="margin-bottom:10px">Tap play to hear each voice say your greeting. Pick one and foner switches it over for you.</p>
+      ${group("Female")}${group("Male")}
+    </section>`;
+}
+function playVoice(key, btn) {
+  if (voiceAudio) { voiceAudio.pause(); document.querySelectorAll(".voice-play.playing").forEach((b) => b.classList.remove("playing")); }
+  if (voicePlaying === key) { voicePlaying = null; return; }
+  voicePlaying = key;
+  voiceAudio = new Audio(voiceUrl(key));
+  btn.classList.add("playing");
+  const done = () => { btn.classList.remove("playing"); if (voicePlaying === key) voicePlaying = null; };
+  voiceAudio.addEventListener("ended", done);
+  voiceAudio.addEventListener("error", () => { done(); toast("Couldn't play that sample. Try again."); });
+  voiceAudio.play().catch(() => { done(); toast("Couldn't play that sample. Try again."); });
+}
+async function pickVoice(key, btn) {
+  const v = VOICES.find((x) => x.key === key);
+  if (!v) return;
+  btn.disabled = true;
+  const { error } = await sb.rpc("choose_voice", { p_client_id: state.clientId, p_voice: key });
+  if (error) { btn.disabled = false; toast("Couldn't save that. Check your connection and try again."); return; }
+  const c = client(); if (c) c.chosen_voice = key;
+  const { data } = await sb.from("change_requests").select("*").eq("client_id", state.clientId).order("created_at", { ascending: false }).limit(1);
+  if (data?.[0]) state.requests.unshift(data[0]);
+  toast(`${v.name} chosen. foner will switch your receptionist over.`);
+  route();
+}
+
 function viewAgent() {
   const c = client();
   const d = c?.details || {};
@@ -745,7 +801,7 @@ function viewAgent() {
     ["notifications", "Call summaries are emailed to", c?.notification_email],
   ];
   const reqs = state.requests.map((r) => `<div class="req">
-      <div class="row"><strong>${r.kind === "agent_behaviour" ? "How calls are handled" : esc(sectionLabel(r.section))}</strong><span class="chip st-${r.status}">${STATUS[r.status]}</span></div>
+      <div class="row"><strong>${r.kind === "agent_behaviour" ? "How calls are handled" : r.kind === "voice" ? "Voice" : esc(sectionLabel(r.section))}</strong><span class="chip st-${r.status}">${STATUS[r.status]}</span></div>
       <p class="msg">${esc(r.message)}</p>
       ${r.admin_reply ? `<p class="reply">${esc(r.admin_reply)}</p>` : ""}
       <p class="muted small">${ago(r.created_at)}${r.call_id ? ` from <a href="#/calls/${r.call_id}">a call</a>` : ""}</p>
@@ -765,6 +821,7 @@ function viewAgent() {
         <p class="v">${v ? esc(v) : '<span class="muted">Not set</span>'}</p></div>`).join("")}</div>
       <p class="muted small" style="margin-top:8px">Changes are checked by foner before they go live, so nothing reaches your callers by accident. You'll see progress below.</p>
     </section>
+    ${voiceSection(c)}
     <section class="section" aria-labelledby="b-h">
       <div class="section-head"><h2 id="b-h">Tell us how calls should go</h2></div>
       <form class="card panel-pad stack" id="behaviour-form">
@@ -2345,6 +2402,8 @@ document.addEventListener("click", async (e) => {
     try { await navigator.clipboard.writeText(t.dataset.copy); toast("Number copied."); } catch { toast(t.dataset.copy); }
     return;
   }
+  if (t.dataset.voicePlay) { playVoice(t.dataset.voicePlay, t); return; }
+  if (t.dataset.voicePick) { await pickVoice(t.dataset.voicePick, t); return; }
   if (t.dataset.example) { const ta = document.getElementById("beh"); ta.value = t.dataset.example; ta.focus(); return; }
   if (t.dataset.audio) { playAudio(t.dataset.audio, t); return; }
   if (t.dataset.change) {
