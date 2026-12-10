@@ -733,6 +733,55 @@ async function viewCallDetail(id) {
   return shell("calls", detail);
 }
 
+// ---------- opening line ----------
+// Same rules as the set-greeting function: 10-250 characters, says it's an AI, no { }.
+function greetingProblem(g) {
+  if (g.length < 10) return "That's too short. Say who they've reached and that it's an AI assistant.";
+  if (g.length > 250) return "Keep it under 250 characters so callers aren't waiting.";
+  if (!/\bA\.?I\b/i.test(g)) return "It needs to tell callers they're speaking to an AI, e.g. \"This is Alex, our AI assistant.\"";
+  if (/[{}]/.test(g)) return "Please leave out curly brackets { }.";
+  return "";
+}
+function greetingSection(c) {
+  const g = c?.greeting || "";
+  return `<section class="section" aria-labelledby="g-h">
+      <div class="section-head"><h2 id="g-h">Opening line</h2></div>
+      <div class="card"><div class="setting">
+        <div class="row"><span class="k">What callers hear first</span><button class="btn ghost small" data-greeting-edit="1">Change</button></div>
+        <p class="v">${g ? `“${esc(g)}”` : '<span class="muted">Not set</span>'}</p></div></div>
+      <p class="muted small" style="margin-top:8px">Changes go live straight away, from the next call.</p>
+    </section>`;
+}
+function editGreeting() {
+  const c = client();
+  openSheet({
+    title: "Change your opening line",
+    intro: "Callers hear this word for word when the call is answered. Keep it short, say who they've reached, and say it's an AI assistant.",
+    body: `<label class="field" for="gr">Opening line
+        <span class="hint">For example: You've reached Smith Roofing. This is Alex, our AI assistant. How can I help?</span></label>
+      <textarea id="gr" name="greeting" required minlength="10" maxlength="250">${esc(c?.greeting || "")}</textarea>`,
+    submit: "Save and go live",
+    onSubmit: async (fd) => {
+      const greeting = String(fd.get("greeting") || "").replace(/\s+/g, " ").trim();
+      const problem = greetingProblem(greeting);
+      if (problem) { toast(esc(problem), 5000); return false; }
+      const { data, error } = await sb.functions.invoke("set-greeting", { body: { client_id: state.clientId, greeting } });
+      if (error) {
+        let msg = "";
+        try { msg = (await error.context?.json())?.error || ""; } catch { /* ignore */ }
+        toast(esc(msg || "Couldn't save that. Check your connection and try again."), 5000);
+        return false;
+      }
+      if (c) c.greeting = greeting;
+      const { data: rq } = await sb.from("change_requests").select("*").eq("client_id", state.clientId).order("created_at", { ascending: false }).limit(1);
+      if (rq?.[0]) state.requests.unshift(rq[0]);
+      toast(data?.status === "live" ? "Done. Callers will hear your new opening line from the next call." : "Saved. foner will update your receptionist shortly.", 5000);
+      route();
+      return true;
+    },
+  });
+}
+
 // ---------- voice picker ----------
 const VOICES = [
   { key: "georgia", name: "Georgia", gender: "Female", blurb: "Warm and friendly" },
@@ -819,7 +868,7 @@ function viewAgent() {
     ["notifications", "Call summaries are emailed to", c?.notification_email],
   ];
   const reqs = state.requests.map((r) => `<div class="req">
-      <div class="row"><strong>${r.kind === "agent_behaviour" ? "How calls are handled" : r.kind === "voice" ? "Voice" : esc(sectionLabel(r.section))}</strong><span class="chip st-${r.status}">${STATUS[r.status]}</span></div>
+      <div class="row"><strong>${r.kind === "agent_behaviour" ? "How calls are handled" : r.kind === "voice" ? "Voice" : r.kind === "greeting" ? "Opening line" : esc(sectionLabel(r.section))}</strong><span class="chip st-${r.status}">${STATUS[r.status]}</span></div>
       <p class="msg">${esc(r.message)}</p>
       ${r.admin_reply ? `<p class="reply">${esc(r.admin_reply)}</p>` : ""}
       <p class="muted small">${ago(r.created_at)}${r.call_id ? ` from <a href="#/calls/${r.call_id}">a call</a>` : ""}</p>
@@ -839,6 +888,7 @@ function viewAgent() {
         <p class="v">${v ? esc(v) : '<span class="muted">Not set</span>'}</p></div>`).join("")}</div>
       <p class="muted small" style="margin-top:8px">Changes are checked by foner before they go live, so nothing reaches your callers by accident. You'll see progress below.</p>
     </section>
+    ${greetingSection(c)}
     ${voiceSection(c)}
     <section class="section" aria-labelledby="b-h">
       <div class="section-head"><h2 id="b-h">Tell us how calls should go</h2></div>
@@ -937,7 +987,7 @@ async function viewAdmin() {
   const closed = (reqs || []).filter((r) => !(r.status === "pending" || r.status === "in_progress")).slice(0, 20);
   const card = (r) => `<form class="req" data-req="${r.id}">
       <div class="row"><strong>${esc(r.clients?.business_name || "")}</strong><span class="chip st-${r.status}">${STATUS[r.status]}</span></div>
-      <p class="small muted">${r.kind === "agent_behaviour" ? "How calls are handled" : esc(sectionLabel(r.section))}, from ${esc(r.created_by_email)}, ${ago(r.created_at)}${r.call_id ? `, <a href="#/calls/${r.call_id}">see call</a>` : ""}</p>
+      <p class="small muted">${r.kind === "agent_behaviour" ? "How calls are handled" : r.kind === "voice" ? "Voice" : r.kind === "greeting" ? "Opening line" : esc(sectionLabel(r.section))}, from ${esc(r.created_by_email)}, ${ago(r.created_at)}${r.call_id ? `, <a href="#/calls/${r.call_id}">see call</a>` : ""}</p>
       <p class="msg">${esc(r.message)}</p>
       <label class="sr-only" for="rep-${r.id}">Reply to customer</label>
       <textarea id="rep-${r.id}" name="reply" placeholder="Reply the customer will see (optional)" style="min-height:64px">${esc(r.admin_reply || "")}</textarea>
@@ -2537,6 +2587,7 @@ document.addEventListener("click", async (e) => {
   }
   if (t.dataset.voicePlay) { playVoice(t.dataset.voicePlay, t); return; }
   if (t.dataset.voicePick) { await pickVoice(t.dataset.voicePick, t); return; }
+  if (t.dataset.greetingEdit) { editGreeting(); return; }
   if (t.dataset.example) { const ta = document.getElementById("beh"); ta.value = t.dataset.example; ta.focus(); return; }
   if (t.dataset.audio) { playAudio(t.dataset.audio, t); return; }
   if (t.dataset.change) {
