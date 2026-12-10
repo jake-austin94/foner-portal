@@ -761,7 +761,7 @@ function voiceSection(c) {
   const group = (g) => `<h3 class="voice-group">${g} voices</h3><div class="card">${VOICES.filter((v) => v.gender === g).map((v) => voiceCard(v, chosen)).join("")}</div>`;
   return `<section class="section" aria-labelledby="v-h">
       <div class="section-head"><h2 id="v-h">Choose a voice</h2></div>
-      <p class="muted small" style="margin-bottom:10px">Tap play to hear each voice say your greeting. Pick one and foner switches it over for you.</p>
+      <p class="muted small" style="margin-bottom:10px">Tap play to hear each voice say your greeting. Pick one and your receptionist switches to it straight away.</p>
       ${group("Female")}${group("Male")}
     </section>`;
 }
@@ -779,13 +779,29 @@ function playVoice(key, btn) {
 async function pickVoice(key, btn) {
   const v = VOICES.find((x) => x.key === key);
   if (!v) return;
+  if (!confirm(`Switch your receptionist to ${v.name} now? Callers will hear the new voice from the next call.`)) return;
   btn.disabled = true;
-  const { error } = await sb.rpc("choose_voice", { p_client_id: state.clientId, p_voice: key });
-  if (error) { btn.disabled = false; toast("Couldn't save that. Check your connection and try again."); return; }
+  btn.textContent = "Switching…";
+  let status = null;
+  try {
+    const { data, error } = await sb.functions.invoke("set-voice", { body: { client_id: state.clientId, voice: key } });
+    if (error) {
+      let msg = "";
+      try { msg = (await error.context?.json())?.error || ""; } catch { /* ignore */ }
+      if (msg) { btn.disabled = false; btn.textContent = "Use this voice"; toast(esc(msg)); return; }
+      throw error;
+    }
+    status = data?.status;
+  } catch {
+    // Couldn't reach the switcher: fall back to asking foner to do it.
+    const { error } = await sb.rpc("choose_voice", { p_client_id: state.clientId, p_voice: key });
+    if (error) { btn.disabled = false; btn.textContent = "Use this voice"; toast("Couldn't save that. Check your connection and try again."); return; }
+    status = "requested";
+  }
   const c = client(); if (c) c.chosen_voice = key;
   const { data } = await sb.from("change_requests").select("*").eq("client_id", state.clientId).order("created_at", { ascending: false }).limit(1);
   if (data?.[0]) state.requests.unshift(data[0]);
-  toast(`${v.name} chosen. foner will switch your receptionist over.`);
+  toast(status === "live" ? `Done. Your receptionist now speaks as ${v.name}.` : `${v.name} chosen. foner will switch your receptionist over shortly.`, 5000);
   route();
 }
 
