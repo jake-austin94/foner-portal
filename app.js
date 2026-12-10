@@ -417,35 +417,36 @@ async function setHandled(id, handled) {
 }
 
 // ---------- layout ----------
+// Bottom tabs and side rail: Home, Customers (calls, jobs, customers), Calendar, Settings.
+const CUST_VIEWS = ["calls", "jobs", "customers"];
+const SETTINGS_PAGES = ["settings", "agent", "billing", "account", "admin", "qa", "ads", "more"];
+const lastCustView = () => (CUST_VIEWS.includes(store.get("foner.custview")) ? store.get("foner.custview") : "calls");
+const navKey = (active) => CUST_VIEWS.includes(active) ? "customers" : SETTINGS_PAGES.includes(active) ? "settings" : active === "money" ? "home" : active;
 function nav(active) {
   const n = unread().length;
-  const railItems = [
+  const items = [
     ["home", "#/", "Home", I.home],
-    ["calls", "#/calls", "Calls", I.calls],
-    ["jobs", "#/jobs", "Jobs", I.jobs],
+    ["customers", `#/${lastCustView()}`, "Customers", I.account],
     ["calendar", "#/calendar", "Calendar", I.calendar],
-    ["customers", "#/customers", "Customers", I.account],
-    ["money", "#/money", "What foner made you", I.money],
-    ["agent", "#/agent", "Receptionist", I.agent],
-    ["account", "#/account", "Account", I.gear],
+    ["settings", "#/settings", "Settings", I.gear],
   ];
-  if (state.isAdmin) railItems.push(["admin", "#/admin", "Admin", I.admin], ["qa", "#/qa", "Call QA", I.qa], ["ads", "#/ads", "Ads", I.ads]);
-  const tabItems = [
-    ["home", "#/", "Home", I.home],
-    ["calls", "#/calls", "Calls", I.calls],
-    ["jobs", "#/jobs", "Jobs", I.jobs],
-    ["calendar", "#/calendar", "Calendar", I.calendar],
-    ["more", "#/more", "More", I.more],
-  ];
-  const tabActive = ["customers", "money", "agent", "account", "admin", "qa", "ads", "more"].includes(active) ? "more" : active;
-  const link = ([k, href, label, icon], cur, rail) =>
+  const cur = navKey(active);
+  const link = ([k, href, label, icon]) =>
     `<a href="${href}" ${k === cur ? 'aria-current="page"' : ""}>${icon}<span>${label}</span>${
-      k === "calls" && n ? `<span class="dot" aria-label="${n} unread">${n}</span>` : ""
+      k === "customers" && n ? `<span class="dot" aria-label="${n} unread">${n}</span>` : ""
     }</a>`;
   return {
-    rail: `<nav class="rail" aria-label="Main">${railItems.map((i) => link(i, active, true)).join("")}<div class="foot">Need a hand? <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></div></nav>`,
-    tabs: `<nav class="tabs" aria-label="Main">${tabItems.map((i) => link(i, tabActive, false)).join("")}</nav>`,
+    rail: `<nav class="rail" aria-label="Main">${items.map(link).join("")}<div class="foot">Need a hand? <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></div></nav>`,
+    tabs: `<nav class="tabs" aria-label="Main">${items.map(link).join("")}</nav>`,
   };
+}
+
+// Calls | Jobs | Customers switch at the top of each list, with that page's own button beside it.
+function custSwitch(cur, extra = "") {
+  const opts = [["calls", "Calls"], ["jobs", "Jobs"], ["customers", "Customers"]];
+  const n = unread().length;
+  return `<div class="page-head seg-head"><nav class="seg" aria-label="Customers">${opts.map(([k, l]) =>
+    `<a href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${l}${k === "calls" && n ? ` <span class="seg-n">${n}</span>` : ""}</a>`).join("")}</nav>${extra}</div>`;
 }
 
 function topbar() {
@@ -462,6 +463,8 @@ function topbar() {
 
 function shell(active, inner, { bare = false } = {}) {
   const n = nav(active);
+  if (!bare && active !== "settings" && SETTINGS_PAGES.includes(active)) inner = `<a class="back" href="#/settings">${I.back}Settings</a>${inner}`;
+  if (!bare && active === "money") inner = `<a class="back" href="#/">${I.back}Home</a>${inner}`;
   return `<div class="shell">${topbar()}${n.rail}<main id="main">${bare ? inner : `<div class="page">${inner}</div>`}</main>${n.tabs}</div>`;
 }
 
@@ -612,7 +615,7 @@ function callsListHtml(currentId) {
     ? `<div class="card empty"><h3>You're all caught up</h3><p>Every call has been dealt with. <button class="link" data-filter="all">Show all calls</button></p></div>`
     : `<div class="card empty"><h3>No calls match</h3><p>Try a different filter or search.</p></div>`;
   return `
-    <h1 style="margin-bottom:14px">Calls</h1>
+    ${custSwitch("calls")}<h1 class="sr-only">Calls</h1>
     <label class="sr-only" for="q">Search calls</label>
     <input id="q" class="search" type="search" placeholder="Search name, address, number or job" value="${esc(state.query)}" autocomplete="off">
     <div class="filters" role="group" aria-label="Show">${f.map(([k, l]) => `<button data-filter="${k}" aria-pressed="${state.filter === k}">${l}</button>`).join("")}</div>
@@ -922,12 +925,7 @@ function viewAccount() {
     <div class="card">
       <div class="setting"><span class="k">Signed in as</span><p class="v">${esc(state.email)}</p></div>
       <div class="setting"><span class="k">Business</span><p class="v">${esc(c?.business_name || "")}</p></div>
-      <div class="setting"><span class="k">Plan</span><p class="v">${esc(c?.plan_name || "")}, ${c?.plan_minutes || 60} call minutes a month</p></div>
     </div>
-    ${billingVisible() ? `<section class="section">
-      <div class="section-head"><h2>Billing</h2></div>
-      <div class="card panel-pad stack" id="billing-card"><p class="muted small">Checking your plan…</p></div>
-    </section>` : ""}
     ${c?.push_enabled ? `<section class="section">
       <div class="section-head"><h2>Notifications</h2></div>
       <div class="card panel-pad stack" id="push-card"><p class="muted small">Checking this phone…</p></div>
@@ -1513,7 +1511,7 @@ function viewJobs() {
   const counts = Object.fromEntries(JOB_FILTERS.map(([k, , t]) => [k, state.jobs.filter(t).length]));
   const quotedOpen = state.jobs.filter((j) => j.stage === "quoted").reduce((s, j) => s + Number(j.quote_amount || 0), 0);
   return shell("jobs", `
-    <div class="page-head"><h1>Jobs</h1><button class="btn primary small" data-new-job="1">${I.plus}Add</button></div>
+    ${custSwitch("jobs", `<button class="btn primary small" data-new-job="1" aria-label="Add a job">${I.plus}<span class="add-l">Add</span></button>`)}<h1 class="sr-only">Jobs</h1>
     ${quotedOpen ? `<p class="lede">${gbp(quotedOpen)} of quotes waiting for an answer.</p>` : ""}
     <label class="sr-only" for="jq">Search jobs</label>
     <input id="jq" class="search" type="search" placeholder="Search name, address or job" value="${esc(state.jobQuery)}" autocomplete="off">
@@ -1609,7 +1607,7 @@ function customersListInner() {
 }
 function viewCustomers() {
   return shell("customers", `
-    <div class="page-head"><h1>Customers</h1><button class="btn primary small" data-new-job="1" data-customer-only="1">${I.plus}Add</button></div>
+    ${custSwitch("customers", `<button class="btn primary small" data-new-job="1" data-customer-only="1" aria-label="Add a customer">${I.plus}<span class="add-l">Add</span></button>`)}<h1 class="sr-only">Customers</h1>
     <label class="sr-only" for="cq">Search customers</label>
     <input id="cq" class="search" type="search" placeholder="Search name, number or address" value="${esc(state.custQuery)}" autocomplete="off">
     <div class="list" id="cust-list">${customersListInner()}</div>`);
@@ -1806,16 +1804,33 @@ function viewMoney() {
     </div>`, { bare: true });
 }
 
-function viewMore() {
+function viewSettings() {
   const links = [
-    ["#/money", I.money, "What foner made you", "Quoted, won and your return on foner"],
-    ["#/customers", I.account, "Customers", "Everyone who's called or you've added"],
-    ["#/agent", I.agent, "Receptionist", "What it tells callers, and change requests"],
-    ["#/account", I.gear, "Account", "Plan, password and help"],
+    ["#/agent", I.agent, "Receptionist", "Opening line, voice, what it knows and change requests"],
+    ["#/billing", I.money, "Plan and billing", "Your plan, payments and invoices"],
+    ["#/account", I.gear, "Account", "Notifications, password, home screen and help"],
   ];
-  if (state.isAdmin) links.push(["#/admin", I.admin, "Admin", "Requests from every business"], ["#/qa", I.qa, "Call QA", "Fixes the nightly call review wants you to approve"], ["#/ads", I.ads, "Ads", "Which adverts bring sign-ups and customers"]);
-  return shell("more", `<h1 style="margin-bottom:14px">More</h1><div class="card">${links.map(([h, i, t, s]) =>
-    `<a class="morelink" href="${h}">${i}<span><strong>${t}</strong><span class="muted small">${s}</span></span>${I.next}</a>`).join("")}</div>`);
+  const admin = state.isAdmin ? [
+    ["#/admin", I.admin, "Admin", "Requests from every business"],
+    ["#/qa", I.qa, "Call QA", "Fixes the nightly call review wants you to approve"],
+    ["#/ads", I.ads, "Ads", "Which adverts bring sign-ups and customers"],
+  ] : [];
+  const card = (ls) => `<div class="card">${ls.map(([h, i, t, sub]) =>
+    `<a class="morelink" href="${h}">${i}<span><strong>${t}</strong><span class="muted small">${sub}</span></span>${I.next}</a>`).join("")}</div>`;
+  return shell("settings", `<h1 style="margin-bottom:14px">Settings</h1>${card(links)}${admin.length ? `<section class="section"><div class="section-head"><h2>foner admin</h2></div>${card(admin)}</section>` : ""}`);
+}
+function viewBilling() {
+  const c = client();
+  return shell("billing", `
+    <h1 style="margin-bottom:14px">Plan and billing</h1>
+    <div class="card">
+      <div class="setting"><span class="k">Business</span><p class="v">${esc(c?.business_name || "")}</p></div>
+      <div class="setting"><span class="k">Plan</span><p class="v">${esc(c?.plan_name || "")}, ${c?.plan_minutes || 60} call minutes a month</p></div>
+    </div>
+    ${billingVisible() ? `<section class="section">
+      <div class="section-head"><h2>Billing</h2></div>
+      <div class="card panel-pad stack" id="billing-card"><p class="muted small">Checking your plan…</p></div>
+    </section>` : `<p class="muted small" style="margin-top:10px">To change your plan or ask about a payment, email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>`}`);
 }
 
 // ---------- Sheets ----------
@@ -2321,7 +2336,9 @@ async function route() {
     else if (page === "customers") html = viewCustomers();
     else if (page === "calendar") html = viewCalendar();
     else if (page === "money") html = viewMoney();
-    else if (page === "more") html = viewMore();
+    else if (page === "settings") html = viewSettings();
+    else if (page === "more") { history.replaceState(null, "", "#/settings"); html = viewSettings(); }
+    else if (page === "billing") html = viewBilling();
     else if (page === "agent") { await loadRequests(); html = viewAgent(); }
     else if (page === "account") html = viewAccount();
     else if (page === "admin") html = await viewAdmin();
@@ -2343,7 +2360,9 @@ async function route() {
   else if (!desktop.matches) { const m = document.getElementById("main"); if (m) m.scrollTop = route.lastHash !== hash ? 0 : keepScroll; }
   else if (route.lastHash !== hash) window.scrollTo(0, 0); else window.scrollTo(0, keepScroll);
   route.lastHash = hash;
-  if (page === "account") { renderPushCard(); renderBillingCard(); }
+  if (page === "account") renderPushCard();
+  if (page === "billing") renderBillingCard();
+  if (CUST_VIEWS.includes(page)) store.set("foner.custview", page);
   // A "needs a price" notification opens straight on the Add price sheet
   if (page === "jobs" && id && action === "price") {
     route.lastHash = `#/jobs/${id}`;
