@@ -86,6 +86,9 @@ function waLink(n) {
 function displayName(c) {
   return c.caller_name || (numberOf(c) ? prettyNumber(numberOf(c)) : "Unknown caller");
 }
+// Website forms arrive as calls with source "website" (see private.web_enquiry_to_call).
+const isWeb = (c) => c?.source === "website";
+const kindLabel = (c) => (isWeb(c) ? "Website form" : KIND[c.kind] || "Call");
 function whatLine(c) {
   return c.service ? cap(c.service) : c.title || KIND[c.kind] || "Call";
 }
@@ -481,7 +484,7 @@ function callRow(c, current) {
     </span>
     <span class="side">
       <span class="when">${ago(c.started_at)}</span>
-      <span class="chip k-${c.kind}">${KIND[c.kind] || "Call"}</span>
+      <span class="chip k-${c.kind}">${kindLabel(c)}</span>
     </span>
   </a>`;
 }
@@ -493,7 +496,7 @@ function ticket(c) {
     <div class="top">
       <a class="open" href="#/calls/${c.id}"><div class="name">${esc(displayName(c))}</div>
       <div class="meta">${esc(whatLine(c))}${c.address ? `<br>${esc(shortAddress(c.address))}` : ""}</div></a>
-      <div style="display:grid;justify-items:end;gap:6px"><span class="chip k-${c.kind}">${KIND[c.kind]}</span><span class="muted small">${ago(c.started_at)}</span></div>
+      <div style="display:grid;justify-items:end;gap:6px"><span class="chip k-${c.kind}">${kindLabel(c)}</span><span class="muted small">${ago(c.started_at)}</span></div>
     </div>
     ${c.notes ? `<p class="small" style="color:var(--ink-2)">${esc(c.notes)}</p>` : ""}
     <div class="acts">
@@ -512,7 +515,7 @@ function viewHome() {
   const allTime = state.homePeriod !== "month";
   const ms = monthStart();
   const month = state.calls.filter((x) => live(x) && (allTime || new Date(x.started_at) >= ms));
-  const answered = month.filter((x) => x.kind !== "silent");
+  const answered = month.filter((x) => x.kind !== "silent" && !isWeb(x));
   const enquiries = month.filter((x) => x.kind === "enquiry").length;
   const messages = month.filter((x) => x.kind === "message").length;
   const mins = Math.ceil(month.reduce((s, x) => s + (x.duration_secs || 0), 0) / 60);
@@ -593,6 +596,7 @@ function filteredCalls() {
     if (state.filter === "enquiry" && c.kind !== "enquiry") return false;
     if (state.filter === "message" && c.kind !== "message") return false;
     if (state.filter === "no_details" && c.kind !== "no_details") return false;
+    if (state.filter === "website" && !isWeb(c)) return false;
     if (state.filter === "all" && c.kind === "silent") return false;
     if (!q) return true;
     return [c.caller_name, c.address, c.caller_number, c.caller_id_number, c.service, c.title, c.notes, c.caller_email]
@@ -603,6 +607,7 @@ function filteredCalls() {
 function callsListHtml(currentId) {
   const nHidden = state.calls.filter((c) => c.hidden_reason).length;
   const f = [["todo", `To do (${todo().length})`], ["unread", `Unread (${unread().length})`], ["all", "All"], ["enquiry", "Enquiries"], ["message", "Messages"], ["no_details", "No details"]];
+  if (state.calls.some(isWeb)) f.splice(4, 0, ["website", "Website forms"]);
   if (nHidden || state.filter === "hidden") f.push(["hidden", `Spam and tests (${nHidden})`]);
   const list = filteredCalls();
   let lastDay = "", rows = "";
@@ -684,10 +689,10 @@ async function viewCallDetail(id) {
       ${c.kind !== "silent" ? `<button class="btn ghost small" data-unread="${c.id}">Mark as unread</button>` : ""}</div>
     ${c.hidden_reason ? `<div class="err-box" style="margin-bottom:12px">Hidden as ${c.hidden_reason === "spam" ? "spam" : "a test call"}. It doesn't appear in your lists or figures.</div>` : ""}
     <div class="detail-head">
-      <div><span class="chip k-${c.kind}">${KIND[c.kind] || "Call"}</span></div>
+      <div><span class="chip k-${c.kind}">${kindLabel(c)}</span></div>
       <h1>${esc(displayName(c))}</h1>
       ${c.title ? `<p class="title">${esc(c.title)}</p>` : ""}
-      <p class="when">${longFmt.format(new Date(c.started_at))}, ${dur(c.duration_secs)}${c.ended_reason ? `. ${esc(c.ended_reason)}.` : ""}</p>
+      <p class="when">${longFmt.format(new Date(c.started_at))}${isWeb(c) ? ", sent through your website" : `, ${dur(c.duration_secs)}${c.ended_reason ? `. ${esc(c.ended_reason)}.` : ""}`}</p>
     </div>
     <div class="actions">
       ${num ? `<a class="btn primary" href="tel:${digits(num)}">${I.phone}Call ${esc(prettyNumber(num))}</a>` : ""}
@@ -699,11 +704,11 @@ async function viewCallDetail(id) {
     ${c.kind !== "silent" ? `<section class="section"><div class="section-head"><h2>Details</h2><button class="btn ghost small" data-edit-call="${c.id}">${facts.length ? "Edit" : "Add details"}</button></div>
       ${facts.length ? `<dl class="card facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<div class="card panel-pad"><p class="muted small">No details were taken on this call.</p></div>`}
       ${c.details_edited_at ? `<p class="muted small" style="margin-top:8px">Corrected by you ${ago(c.details_edited_at)}.${originalHeard(c)}</p>` : ""}</section>` : ""}
-    ${c.summary ? `<section class="section"><div class="section-head"><h2>What happened</h2></div><div class="card summary">${esc(c.summary)}</div></section>` : ""}
-    <section class="section">
+    ${c.summary ? `<section class="section"><div class="section-head"><h2>${isWeb(c) ? "Their message" : "What happened"}</h2></div><div class="card summary">${esc(c.summary)}</div></section>` : ""}
+    ${isWeb(c) ? "" : `<section class="section">
       <div class="section-head"><h2>Recording</h2></div>
       <div class="card panel-pad" id="audio-box"><button class="btn" data-audio="${c.id}">${I.play}Play recording</button></div>
-    </section>
+    </section>`}
     ${transcript ? `<section class="section"><details class="card fold"><summary>Full transcript ${I.chev}</summary>
       <div class="transcript">${transcript}${c.ended_reason ? `<p class="ended">${esc(c.ended_reason)}</p>` : ""}</div></details></section>` : ""}
     <section class="section" aria-labelledby="n-h">
@@ -717,10 +722,10 @@ async function viewCallDetail(id) {
         </form>
       </div>
     </section>
-    <p style="margin-top:22px" class="small">Did the receptionist handle this call wrong? <button class="link" data-suggest-call="${c.id}">Suggest a change</button></p>
+    ${isWeb(c) ? "" : `<p style="margin-top:22px" class="small">Did the receptionist handle this call wrong? <button class="link" data-suggest-call="${c.id}">Suggest a change</button></p>`}
     <section class="section tidy">
       ${c.hidden_reason
-        ? `<p class="small">This call is hidden as ${c.hidden_reason === "spam" ? "spam" : "a test call"}. <button class="link" data-hide="" data-call="${c.id}">Restore it</button></p>`
+        ? `<p class="small">This ${isWeb(c) ? "form" : "call"} is hidden as ${c.hidden_reason === "spam" ? "spam" : "a test"}. <button class="link" data-hide="" data-call="${c.id}">Restore it</button></p>`
         : `<p class="small muted">Not a real enquiry? <button class="link" data-hide="spam" data-call="${c.id}">Mark as spam</button> or <button class="link" data-hide="test" data-call="${c.id}">mark as a test call</button>. It's hidden from your lists and figures, and you can restore it.</p>`}
       ${state.isAdmin ? `<p class="small"><button class="link danger" data-del-call="${c.id}">Delete this call permanently</button> <span class="muted">(admin only)</span></p>` : ""}
     </section>
