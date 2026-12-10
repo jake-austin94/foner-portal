@@ -424,7 +424,7 @@ async function setHandled(id, handled) {
 const CUST_VIEWS = ["calls", "jobs", "customers"];
 const SETTINGS_PAGES = ["settings", "agent", "billing", "account", "admin", "qa", "ads", "more"];
 const lastCustView = () => (CUST_VIEWS.includes(store.get("foner.custview")) ? store.get("foner.custview") : "calls");
-const navKey = (active) => CUST_VIEWS.includes(active) ? "customers" : SETTINGS_PAGES.includes(active) ? "settings" : active === "money" ? "home" : active;
+const navKey = (active) => CUST_VIEWS.includes(active) ? "customers" : SETTINGS_PAGES.includes(active) ? "settings" : ["money", "website"].includes(active) ? "home" : active;
 function nav(active) {
   const n = unread().length;
   const items = [
@@ -467,7 +467,7 @@ function topbar() {
 function shell(active, inner, { bare = false } = {}) {
   const n = nav(active);
   if (!bare && active !== "settings" && SETTINGS_PAGES.includes(active)) inner = `<a class="back" href="#/settings">${I.back}Settings</a>${inner}`;
-  if (!bare && active === "money") inner = `<a class="back" href="#/">${I.back}Home</a>${inner}`;
+  if (!bare && (active === "money" || active === "website")) inner = `<a class="back" href="#/">${I.back}Home</a>${inner}`;
   return `<div class="shell">${topbar()}${n.rail}<main id="main">${bare ? inner : `<div class="page">${inner}</div>`}</main>${n.tabs}</div>`;
 }
 
@@ -583,6 +583,7 @@ function viewHome() {
           ${value}
         </div>
       </section>
+      <div id="web-home"></div>
     </div>`, { bare: true });
 }
 
@@ -1745,6 +1746,77 @@ function periodRange(p) {
   const months = Math.max(1, (Number(tk.slice(0, 4)) - Number(since.slice(0, 4))) * 12 + Number(tk.slice(5, 7)) - Number(since.slice(5, 7)) + 1);
   return ["0000-01-01", "9999-12-31", months];
 }
+// ---------- website numbers (clients whose site is tracked: web_sites.client_id) ----------
+const webCache = new Map();
+async function loadWeb(days) {
+  const key = `${state.clientId}:${days}`;
+  const hit = webCache.get(key);
+  if (hit && Date.now() - hit.at < 180000) return hit.data;
+  const { data, error } = await sb.functions.invoke("stats", { body: { client_id: state.clientId, days } });
+  if (error || !data?.ok) throw new Error("stats");
+  webCache.set(key, { at: Date.now(), data });
+  return data;
+}
+const WEB_CHANNEL = { direct: "Typed in or bookmarked", google: "Google", ig: "Instagram", facebook: "Facebook", "paid: meta": "Facebook and Instagram adverts" };
+const webChannel = (n) => WEB_CHANNEL[String(n).toLowerCase()] || String(n).replace(/^Paid: /i, "Adverts: ");
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const pageName = (p) => {
+  const x = String(p || "").split("?")[0].replace(/^\/+|\/+$/g, "").replace(/\.html?$/i, "").replace(/^index$/i, "");
+  return x ? cap(x.split("/").pop().replace(/[-_]+/g, " ")) : "Home page";
+};
+async function renderWebHome() {
+  const box = document.getElementById("web-home");
+  if (!box) return;
+  try {
+    const d = await loadWeb(7);
+    if (!d.site || !document.body.contains(box)) return;
+    box.innerHTML = `<section class="section" aria-labelledby="w-h">
+      <div class="section-head"><h2 id="w-h">Your website</h2><a href="#/website">More</a></div>
+      <a class="card month web-home" href="#/website">
+        <div class="row">
+          <div><div class="num">${d.totals.visitors}</div><div class="lbl">visitors</div></div>
+          <div><div class="num">${d.totals.enquiries}</div><div class="lbl">forms sent</div></div>
+          <div><div class="num">${d.today.visitors}</div><div class="lbl">today</div></div>
+        </div>
+        <span class="small muted">Last 7 days on ${esc(d.site.domain)}</span>
+      </a></section>`;
+  } catch { /* no site or offline: leave Home as it is */ }
+}
+async function viewWebsite() {
+  const days = state.webDays || 30;
+  let d;
+  try { d = await loadWeb(days); } catch {
+    return shell("website", `<h1 style="margin-bottom:14px">Your website</h1><div class="err-box" role="alert">Couldn't load your website numbers. Check your connection and try again.</div>`);
+  }
+  if (!d.site) return shell("website", `<h1 style="margin-bottom:14px">Your website</h1><div class="card empty"><h3>No website linked yet</h3><p>If foner looks after your website, email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> and Jake will link it here.</p></div>`);
+  const t = d.totals;
+  const list = (rows, label, fmt = (x) => esc(x)) => rows.length
+    ? `<div class="card">${rows.map((r) => `<div class="web-row"><span>${fmt(r.name ?? r.path)}</span><strong>${r.count ?? r.views}</strong></div>`).join("")}</div>`
+    : `<div class="card panel-pad"><p class="muted small">No ${label} yet for this period.</p></div>`;
+  const forms = d.enquiries || [];
+  return shell("website", `
+    <div class="page-head"><h1>Your website</h1><a class="btn ghost small" href="https://${esc(d.site.domain)}" target="_blank" rel="noopener">Open site</a></div>
+    <p class="lede">${esc(d.site.domain)}</p>
+    <div class="filters" role="group" aria-label="Period">${[[7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([k, l]) => `<button data-web-days="${k}" aria-pressed="${days === k}">${l}</button>`).join("")}</div>
+    <div class="card month">
+      <div class="row">
+        <div><div class="num">${t.visitors}</div><div class="lbl">visitors</div></div>
+        <div><div class="num">${t.enquiries}</div><div class="lbl">forms sent</div></div>
+        <div><div class="num">${pct(t.enquiries, t.visitors)}%</div><div class="lbl">of visitors got in touch</div></div>
+        <div><div class="num">${t.pageviews}</div><div class="lbl">pages viewed</div></div>
+      </div>
+      <span class="small muted">${pct(t.bounced, t.visitors)}% of visitors only looked at one page. Today so far: ${d.today.visitors} ${d.today.visitors === 1 ? "visitor" : "visitors"}.</span>
+    </div>
+    <section class="section"><div class="section-head"><h2>Where visitors came from</h2></div>${list(d.channels, "visitors", (n) => esc(webChannel(n)))}</section>
+    <section class="section"><div class="section-head"><h2>Most viewed pages</h2></div>${list(d.pages, "page views", (p) => esc(pageName(p)))}</section>
+    <section class="section"><div class="section-head"><h2>Phone or computer</h2></div>${list(d.devices, "visitors", (n) => esc(cap(n)))}</section>
+    <section class="section"><div class="section-head"><h2>Website forms</h2><a href="#/calls" data-filter-go="website">See them all</a></div>
+      ${forms.length ? `<div class="card">${forms.slice(0, 5).map((f) => `<div class="web-row"><span><strong>${esc(f.name || "Someone")}</strong> <span class="muted small">${esc(f.services || "")}</span></span><span class="muted small">${ago(f.created_at)}</span></div>`).join("")}</div>`
+        : `<div class="card panel-pad"><p class="muted small">No forms sent in this period.</p></div>`}
+    </section>
+    <p class="muted small" style="margin-top:14px">Counted since ${d.site.since ? new Date(d.site.since).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "the site was linked"}. Visitors are counted once a day each. Spam forms are left out.</p>`);
+}
+
 function viewMoney() {
   const c = client();
   const [from, to, months] = periodRange(state.moneyPeriod);
@@ -2266,6 +2338,8 @@ async function crmClick(t, e) {
   if (d.jfilterGo) { state.jobFilter = d.jfilterGo; return false; }
   if (d.period) { state.moneyPeriod = d.period; route(); return true; }
   if (d.homePeriod) { state.homePeriod = d.homePeriod; route(); return true; }
+  if (d.webDays) { state.webDays = Number(d.webDays); route(); return true; }
+  if (d.filterGo) { state.filter = d.filterGo; return false; }
   if (d.copyCal) {
     try { await navigator.clipboard.writeText(d.copyCal); toast("Calendar link copied. In Google Calendar choose Other calendars, then From URL."); }
     catch { toast(esc(d.copyCal)); }
@@ -2341,6 +2415,7 @@ async function route() {
     else if (page === "customers") html = viewCustomers();
     else if (page === "calendar") html = viewCalendar();
     else if (page === "money") html = viewMoney();
+    else if (page === "website") html = await viewWebsite();
     else if (page === "settings") html = viewSettings();
     else if (page === "more") { history.replaceState(null, "", "#/settings"); html = viewSettings(); }
     else if (page === "billing") html = viewBilling();
@@ -2367,6 +2442,7 @@ async function route() {
   route.lastHash = hash;
   if (page === "account") renderPushCard();
   if (page === "billing") renderBillingCard();
+  if (!page) renderWebHome();
   if (CUST_VIEWS.includes(page)) store.set("foner.custview", page);
   // A "needs a price" notification opens straight on the Add price sheet
   if (page === "jobs" && id && action === "price") {

@@ -627,3 +627,10 @@ body { overscroll-behavior-x: none; }
   .seg-head .add-l { display: none; }
   .seg-head .btn { padding-left: 10px; padding-right: 10px; }
 }
+
+/* ---------- website numbers ---------- */
+.web-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.web-row:last-child { border-bottom: 0; }
+.web-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+a.web-home { text-decoration: none; color: inherit; }
+a.web-home .row { grid-template-columns: repeat(3, 1fr); }
