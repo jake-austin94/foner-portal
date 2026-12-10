@@ -228,6 +228,7 @@ const I = {
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="17" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 10h18"/></svg>',
   money: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
   ads: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13"/></svg>',
+  qa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -428,7 +429,7 @@ function nav(active) {
     ["agent", "#/agent", "Receptionist", I.agent],
     ["account", "#/account", "Account", I.gear],
   ];
-  if (state.isAdmin) railItems.push(["admin", "#/admin", "Admin", I.admin], ["ads", "#/ads", "Ads", I.ads]);
+  if (state.isAdmin) railItems.push(["admin", "#/admin", "Admin", I.admin], ["qa", "#/qa", "Call QA", I.qa], ["ads", "#/ads", "Ads", I.ads]);
   const tabItems = [
     ["home", "#/", "Home", I.home],
     ["calls", "#/calls", "Calls", I.calls],
@@ -436,7 +437,7 @@ function nav(active) {
     ["calendar", "#/calendar", "Calendar", I.calendar],
     ["more", "#/more", "More", I.more],
   ];
-  const tabActive = ["customers", "money", "agent", "account", "admin", "ads", "more"].includes(active) ? "more" : active;
+  const tabActive = ["customers", "money", "agent", "account", "admin", "qa", "ads", "more"].includes(active) ? "more" : active;
   const link = ([k, href, label, icon], cur, rail) =>
     `<a href="${href}" ${k === cur ? 'aria-current="page"' : ""}>${icon}<span>${label}</span>${
       k === "calls" && n ? `<span class="dot" aria-label="${n} unread">${n}</span>` : ""
@@ -955,6 +956,118 @@ async function viewAdmin() {
       <div class="section-head"><h2>Recently closed</h2></div>
       <div class="card">${closed.map(card).join("") || '<div class="empty"><p>Nothing yet.</p></div>'}</div>
     </section>`);
+}
+
+// =====================================================================
+// Call QA (foner admin only): the nightly qa-review function checks every call
+// against the checklist and proposes fixes. Approve or reject each one with a
+// reason (that's what the agents learn from); approved fixes go to qa-apply,
+// which changes the agent on a branch, runs the test and merges only if it passes.
+// =====================================================================
+const QA_STATUS = { pending: ["To review", "st-pending"], approved: ["Approved, waiting to apply", "st-in_progress"], applying: ["Applying", "st-in_progress"], applied: ["Applied", "st-done"], rejected: ["Rejected", "st-declined"], failed: ["Couldn't apply", "st-lost"] };
+const QA_CHANGE = { prompt: "Instructions", knowledge_base: "Knowledge base", workflow: "Call flow", data_collection: "Details collected", settings: "Settings", other: "Other" };
+const QA_CHECK = ["", "Opening", "Call type", "Details", "Next step", "Answers", "Urgent and routing", "Conversation", "Ending", "Lost callers"];
+
+async function viewQA() {
+  if (!state.isAdmin) { location.hash = "#/"; return ""; }
+  const [{ data: fixes, error }, { data: runs }] = await Promise.all([
+    sb.from("qa_fixes").select("*").order("created_at", { ascending: false }).limit(60),
+    sb.from("qa_runs").select("*").order("started_at", { ascending: false }).limit(1),
+  ]);
+  if (error) throw error;
+  const ids = [...new Set((fixes || []).flatMap((f) => f.evidence_call_ids || []))];
+  const [{ data: calls }, { data: reviews }] = ids.length ? await Promise.all([
+    sb.from("calls").select("id,started_at,caller_name,kind,duration_secs,hidden_reason").in("id", ids),
+    sb.from("qa_reviews").select("call_id,score,issues").in("call_id", ids),
+  ]) : [{ data: [] }, { data: [] }];
+  const callBy = Object.fromEntries((calls || []).map((c) => [c.id, c]));
+  const revBy = Object.fromEntries((reviews || []).map((r) => [r.call_id, r]));
+  const biz = (id) => state.clients.find((c) => c.id === id)?.business_name || "Unknown business";
+
+  const evidence = (f, canMark) => (f.evidence_call_ids || []).map((id) => {
+    const c = callBy[id], r = revBy[id];
+    const issues = (r?.issues || []).filter((i) => i.agent_fault);
+    return `<div class="qa-ev">
+      <div class="row"><a href="#/calls/${id}">${c ? `${esc(c.caller_name || "Unknown caller")}, ${ago(c.started_at)}` : "Open call"}</a>${c?.hidden_reason === "test" ? '<span class="chip st-declined">Test call</span>' : ""}</div>
+      ${issues.map((i) => `<p class="small"><strong>${esc(QA_CHECK[i.criterion] || "Issue")}:</strong> ${esc(i.what_happened)}${i.quote ? ` <span class="muted">“${esc(i.quote)}”</span>` : ""}</p>`).join("")}
+      ${canMark && c?.hidden_reason !== "test" ? `<div><button type="button" class="link small" data-qa-test="${id}">This was a test call</button></div>` : ""}
+    </div>`;
+  }).join("");
+
+  const test = (t) => t?.name ? `<div class="qa-block"><span class="k">Test it must pass</span>
+      <p class="small"><strong>${esc(t.name)}</strong>: ${esc(t.scenario || "")}</p>
+      ${(t.success_conditions || []).length ? `<ul class="small qa-list">${t.success_conditions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>` : "";
+
+  const pendingCard = (f) => `<form class="req" data-qa-fix="${f.id}">
+      <div class="row"><strong>${esc(biz(f.client_id))}: ${esc(f.title)}</strong><span class="chip ${QA_STATUS[f.status][1]}">${QA_STATUS[f.status][0]}</span></div>
+      <p class="small muted">${esc(QA_CHANGE[f.change_type] || f.change_type)}, ${(f.evidence_call_ids || []).length} call${(f.evidence_call_ids || []).length === 1 ? "" : "s"}, found ${ago(f.created_at)}</p>
+      <p class="msg">${esc(f.problem)}</p>
+      <div class="qa-block"><span class="k">What will change</span><div class="reply">${esc(f.proposed_change)}</div></div>
+      ${f.proposed_lesson ? `<div class="qa-block"><span class="k">Lesson the agent keeps</span><p class="small">${esc(f.proposed_lesson)}</p></div>` : ""}
+      ${test(f.proposed_test)}
+      <details class="qa-block"><summary class="small">Calls this is based on</summary>${evidence(f, true)}</details>
+      <label class="sr-only" for="qa-why-${f.id}">Why?</label>
+      <textarea id="qa-why-${f.id}" name="reason" required minlength="3" placeholder="Why approve or reject it? The agents learn from this." style="min-height:64px"></textarea>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
+        <button class="btn small primary" type="submit" name="decision" value="approved">Approve</button>
+        <button class="btn small" type="submit" name="decision" value="rejected">Reject</button>
+      </div>
+    </form>`;
+
+  const doneCard = (f) => `<div class="req">
+      <div class="row"><strong>${esc(biz(f.client_id))}: ${esc(f.title)}</strong><span class="chip ${QA_STATUS[f.status]?.[1] || ""}">${QA_STATUS[f.status]?.[0] || esc(f.status)}</span></div>
+      ${f.jake_reason ? `<p class="small"><span class="muted">Why:</span> ${esc(f.jake_reason)}</p>` : ""}
+      ${f.apply_log && ["failed", "applied"].includes(f.status) ? `<details><summary class="small muted">What happened</summary><p class="small" style="white-space:pre-line">${esc(f.apply_log)}</p></details>` : ""}
+      ${f.status === "failed" ? `<div><button type="button" class="btn small" data-qa-retry="${f.id}">Try again</button></div>` : ""}
+      ${f.status === "approved" ? `<div><button type="button" class="btn small" data-qa-retry="${f.id}">Apply now</button></div>` : ""}
+      <p class="small muted">${ago(f.decided_at || f.created_at)}</p>
+    </div>`;
+
+  const pending = (fixes || []).filter((f) => f.status === "pending");
+  const rest = (fixes || []).filter((f) => f.status !== "pending").slice(0, 25);
+  const run = runs?.[0];
+  return shell("qa", `
+    <h1 style="margin-bottom:6px">Call QA</h1>
+    <p class="lede">Every night each call is checked against the 9-point checklist. Repeated problems come here as fixes. Approved fixes are tested before they go live.</p>
+    ${run ? `<p class="small muted" style="margin-bottom:12px">Last check ${ago(run.started_at).toLowerCase()}: ${run.calls_reviewed} call${run.calls_reviewed === 1 ? "" : "s"} reviewed, ${run.fixes_proposed} fix${run.fixes_proposed === 1 ? "" : "es"} found${run.error ? `, <span style="color:var(--nodetail)">with errors</span>` : ""}.</p>` : ""}
+    <section class="section" style="margin-top:0">
+      <div class="section-head"><h2>To review (${pending.length})</h2></div>
+      <div class="card">${pending.map(pendingCard).join("") || '<div class="empty"><p>Nothing to review. The agents are behaving.</p></div>'}</div>
+    </section>
+    <section class="section">
+      <div class="section-head"><h2>Decided</h2></div>
+      <div class="card">${rest.map(doneCard).join("") || '<div class="empty"><p>Nothing yet.</p></div>'}</div>
+    </section>`);
+}
+
+// Sends an approved fix to qa-apply. Safe to call more than once: qa-apply only takes fixes that are approved or failed.
+async function qaApply(id) {
+  try {
+    const { data, error } = await sb.functions.invoke("qa-apply", { body: { fix_id: id } });
+    if (error) throw error;
+    toast(data?.status === "applied" ? "Fix tested and live." : data?.status === "failed" ? "The test didn't pass, so nothing changed. See What happened." : "Applying. Check back in a minute.", 5000);
+  } catch {
+    toast("Approved. It'll go live once auto-apply is switched on.", 5000);
+  }
+  route();
+}
+
+async function qaClick(t) {
+  const d = t.dataset;
+  if (d.qaTest) {
+    if (!confirm("Mark this as a test call? It'll be hidden from the call lists and left out of the review.")) return true;
+    const { data: n, error } = await sb.rpc("qa_mark_test_call", { p_call: d.qaTest });
+    toast(error ? `Couldn't update: ${esc(error.message)}` : n ? "Marked as a test call. That fix had no real calls left, so it's been rejected." : "Marked as a test call.");
+    if (!error) { state.callsFor = null; route(); }
+    return true;
+  }
+  if (d.qaRetry) {
+    t.disabled = true;
+    if (t.textContent.includes("Try")) await sb.from("qa_fixes").update({ status: "approved" }).eq("id", d.qaRetry).eq("status", "failed");
+    await qaApply(d.qaRetry);
+    return true;
+  }
+  return false;
 }
 
 // =====================================================================
@@ -1633,7 +1746,7 @@ function viewMore() {
     ["#/agent", I.agent, "Receptionist", "What it tells callers, and change requests"],
     ["#/account", I.gear, "Account", "Plan, password and help"],
   ];
-  if (state.isAdmin) links.push(["#/admin", I.admin, "Admin", "Requests from every business"], ["#/ads", I.ads, "Ads", "Which adverts bring sign-ups and customers"]);
+  if (state.isAdmin) links.push(["#/admin", I.admin, "Admin", "Requests from every business"], ["#/qa", I.qa, "Call QA", "Fixes the nightly call review wants you to approve"], ["#/ads", I.ads, "Ads", "Which adverts bring sign-ups and customers"]);
   return shell("more", `<h1 style="margin-bottom:14px">More</h1><div class="card">${links.map(([h, i, t, s]) =>
     `<a class="morelink" href="${h}">${i}<span><strong>${t}</strong><span class="muted small">${s}</span></span>${I.next}</a>`).join("")}</div>`);
 }
@@ -2122,6 +2235,7 @@ document.addEventListener("change", async (e) => {
 let routing = 0;
 async function route() {
   const my = ++routing;
+  if (location.hash === "#qa") history.replaceState(null, "", "#/qa"); // link in the nightly QA email
   const hash = location.hash || "#/";
   if (route.lastHash !== hash) document.querySelectorAll(".scrim").forEach((s) => s.remove());
   if (!hash.startsWith("#/")) return; // auth redirect fragments are handled by supabase-js
@@ -2145,6 +2259,7 @@ async function route() {
     else if (page === "account") html = viewAccount();
     else if (page === "admin") html = await viewAdmin();
     else if (page === "ads") html = await viewAds();
+    else if (page === "qa") html = await viewQA();
     else html = viewHome();
   } catch (e) {
     console.error(e);
@@ -2388,6 +2503,7 @@ document.addEventListener("click", async (e) => {
   if (!t) return;
   if (await crmClick(t, e)) return;
   if (state.isAdmin && (await adsClick(t))) return;
+  if (state.isAdmin && (await qaClick(t))) return;
   if (await billingClick(t)) return;
   if (t.dataset.alertResolve) {
     const { error } = await sb.from("billing_alerts").update({ resolved_at: new Date().toISOString() }).eq("id", t.dataset.alertResolve);
@@ -2511,6 +2627,19 @@ document.addEventListener("submit", async (e) => {
     const message = String(new FormData(f).get("message")).trim();
     if (!message) return;
     if (await sendRequest({ kind: "agent_behaviour", message })) route();
+    return;
+  }
+  if (f.dataset.qaFix) {
+    e.preventDefault();
+    const decision = e.submitter?.value;
+    const reason = String(new FormData(f).get("reason") || "").trim();
+    if (!decision) return;
+    if (reason.length < 3) { toast("Say why first: the agents learn from it."); f.querySelector("textarea")?.focus(); return; }
+    f.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    const { error } = await sb.rpc("qa_decide", { p_fix: f.dataset.qaFix, p_decision: decision, p_reason: reason });
+    if (error) { toast(`Couldn't save: ${esc(error.message)}`); f.querySelectorAll("button").forEach((b) => (b.disabled = false)); return; }
+    if (decision === "approved") { toast("Approved. Testing it now…"); await qaApply(f.dataset.qaFix); }
+    else { toast("Rejected. It won't be suggested again."); route(); }
     return;
   }
   if (f.dataset.req) {

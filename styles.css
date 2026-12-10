@@ -594,3 +594,12 @@ body { overscroll-behavior-x: none; }
 .voice.on { background: var(--muted-soft); }
 .voice-name { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .voice-play.playing { background: var(--action); border-color: var(--action); color: var(--action-ink); }
+
+/* Call QA (admin) */
+.qa-block { display: grid; gap: 4px; }
+.qa-block .k { font-size: .875rem; color: var(--ink-3); }
+.qa-block .reply { white-space: pre-line; }
+.qa-block summary { cursor: pointer; color: var(--ink-2); }
+.qa-list { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.qa-ev { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.qa-ev .row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
