@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
   if (body.client_id && !/^[0-9a-f-]{36}$/i.test(body.client_id)) return err(400, "Bad client id");
 
   // Which business? Looked up with the caller's own session, so they can only pick one they can see.
-  let q = userClient.from("clients").select("id, business_name, notification_email, trial_ends_at").limit(2);
+  let q = userClient.from("clients").select("id, business_name, notification_email, trial_ends_at, price_lookup_key").limit(2);
   if (body.client_id) q = q.eq("id", body.client_id);
   const { data: found, error: cErr } = await q;
   if (cErr) return err(500, "Couldn't look up the business");
@@ -65,7 +65,10 @@ Deno.serve(async (req) => {
   if (bill && HAS_SUBSCRIPTION.includes(bill.status)) return err(409, "This business already has a subscription. Use Manage billing to change it.");
 
   try {
-    const prices = await stripeClient.prices.list({ lookup_keys: [PRICE_KEYS[interval]], active: true, limit: 1 });
+    // A business on its own deal has its own monthly price (clients.price_lookup_key) and no yearly option.
+    if (biz.price_lookup_key && interval !== "month") return err(400, "This plan is monthly only");
+    const lookup = biz.price_lookup_key || PRICE_KEYS[interval];
+    const prices = await stripeClient.prices.list({ lookup_keys: [lookup], active: true, limit: 1 });
     const price = prices.data[0];
     if (!price) return err(503, "Plans aren't set up in Stripe yet");
 
@@ -114,8 +117,8 @@ Deno.serve(async (req) => {
             subscription_data: { trial_end: trialEnd, trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } },
           }
         : {}),
-      success_url: `${SITE}/?billing=success#/account`,
-      cancel_url: `${SITE}/?billing=cancelled#/account`,
+      success_url: `${SITE}/?billing=success#/billing`,
+      cancel_url: `${SITE}/?billing=cancelled#/billing`,
       integration_identifier: `foner-portal-${suffix()}`,
     });
     return new Response(JSON.stringify({ url: session.url }), { headers: { ...cors, "Content-Type": "application/json" } });

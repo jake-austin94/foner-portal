@@ -2501,7 +2501,7 @@ async function renderBillingCard() {
     const celebrate = billingJustPaid;
     const trialing = status === "trialing";
     if (celebrate) { billingJustPaid = false; toast(`${GREEN_TICK}<strong>${trialing ? "Card saved" : "Your account is active"}</strong>`, 6000); }
-    const amount = b.billing_interval === "year" ? "£490" : "£49";
+    const amount = c?.price_lookup_key ? `£${Number(c.monthly_price || 0)}` : b.billing_interval === "year" ? "£490" : "£49";
     const when = b.current_period_end ? fullDate(b.current_period_end) : "the day it ends";
     html = (trialing
       ? `<p>${celebrate ? GREEN_TICK : ""}<strong>Card saved.</strong> Your free month carries on. ${b.cancel_at_period_end ? "You've cancelled, so nothing will be taken." : `Your first payment of ${amount} is on ${when}.`}</p>
@@ -2520,13 +2520,15 @@ async function renderBillingCard() {
   } else {
     const end = c?.trial_ends_at;
     const inFree = end && new Date(end + "T23:59:59") >= new Date();
-    const trialLine = inFree ? `<strong>Keep foner after your free month.</strong> Your free month runs until ${fullDate(end)}.`
-      : end ? "Your free month has ended." : "";
+    const own = !!c?.price_lookup_key;
+    const price = own ? `£${Number(c.monthly_price || 0)}` : "£49";
+    const trialLine = inFree ? (own ? `<strong>Your plan starts after ${fullDate(end)}.</strong> ${esc(c?.plan_name || "Your plan")}, ${price} a month.` : `<strong>Keep foner after your free month.</strong> Your free month runs until ${fullDate(end)}.`)
+      : end ? (own ? "" : "Your free month has ended.") : "";
     html = `${trialLine ? `<p>${trialLine}</p>` : ""}
       <p class="small muted">${inFree ? `Add your card now and nothing is taken until ${fullDate(end)}. Do nothing and foner simply stops.` : "Pay when you're ready. Cancel any time."}</p>
       <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
-        <button class="btn primary" id="bill-month">${inFree ? "Add card, £49 a month" : "Pay monthly, £49"}</button>
-        <button class="btn" id="bill-year">${inFree ? "Add card, £490 a year" : "Pay yearly, £490"} <span class="small muted">(2 months free)</span></button>
+        <button class="btn primary" id="bill-month">${inFree ? `Add card, ${price} a month` : `Pay monthly, ${price}`}</button>
+        ${own ? "" : `<button class="btn" id="bill-year">${inFree ? "Add card, £490 a year" : "Pay yearly, £490"} <span class="small muted">(2 months free)</span></button>`}
       </div>`;
     // Emailed link (?pay=month or ?pay=year): go straight to Stripe once, so a refresh can't loop.
     const want = new URLSearchParams(location.search).get("pay");

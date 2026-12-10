@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
   try {
     const session = await stripeClient.billingPortal.sessions.create({
       customer: bill.stripe_customer_id,
-      return_url: `${SITE}/#/account`,
+      return_url: `${SITE}/#/billing`,
     });
     return new Response(JSON.stringify({ url: session.url }), { headers: { ...cors, "Content-Type": "application/json" } });
   } catch (e) {
