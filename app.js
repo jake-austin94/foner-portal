@@ -745,6 +745,7 @@ const VOICES = [
   { key: "nathaniel", name: "Nathaniel", gender: "Male", blurb: "Natural and stylish" },
   { key: "alyx", name: "Alyx", gender: "Male", blurb: "Vibrant and expressive" },
   { key: "james", name: "James", gender: "Male", blurb: "Professional British" },
+  { key: "benedict", name: "Benedict", gender: "Male", blurb: "Smooth and polished" },
 ];
 const voiceUrl = (key) => `${SUPABASE_URL}/storage/v1/object/public/voice-samples/${key}.mp3`;
 let voiceAudio = null, voicePlaying = null;
