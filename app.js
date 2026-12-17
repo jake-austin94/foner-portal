@@ -423,6 +423,8 @@ async function setHandled(id, handled) {
 // Bottom tabs and side rail: Home, Customers (calls, jobs, customers), Calendar, Settings.
 const CUST_VIEWS = ["calls", "jobs", "customers"];
 const SETTINGS_PAGES = ["settings", "agent", "billing", "account", "admin", "qa", "ads", "more"];
+// ProClean Direct (Chris) demo account: has its own tab, for foner admins only.
+const PROCLEAN_ID = "a1674334-c887-4cb5-97ae-57742a72c0e6";
 const lastCustView = () => (CUST_VIEWS.includes(store.get("foner.custview")) ? store.get("foner.custview") : "calls");
 const navKey = (active) => CUST_VIEWS.includes(active) ? "customers" : SETTINGS_PAGES.includes(active) ? "settings" : ["money", "website"].includes(active) ? "home" : active;
 function nav(active) {
@@ -433,6 +435,7 @@ function nav(active) {
     ["calendar", "#/calendar", "Calendar", I.calendar],
     ["settings", "#/settings", "Settings", I.gear],
   ];
+  if (state.isAdmin) items.splice(3, 0, ["proclean", "#/proclean", "ProClean", I.phone]);
   const cur = navKey(active);
   const link = ([k, href, label, icon]) =>
     `<a href="${href}" ${k === cur ? 'aria-current="page"' : ""}>${icon}<span>${label}</span>${
@@ -1027,6 +1030,34 @@ async function viewAdmin() {
       <div class="section-head"><h2>Recently closed</h2></div>
       <div class="card">${closed.map(card).join("") || '<div class="empty"><p>Nothing yet.</p></div>'}</div>
     </section>`);
+}
+
+// ProClean tab (foner admin only): Chris's login, his demo calls and a way into his view.
+async function viewProclean() {
+  if (!state.isAdmin) { location.hash = "#/"; return ""; }
+  const chris = state.clients.find((x) => x.id === PROCLEAN_ID);
+  if (!chris) return shell("proclean", '<h1 style="margin-bottom:14px">ProClean</h1><div class="card empty"><p>The ProClean Direct account isn\'t there.</p></div>');
+  const [{ data: members, error: mErr }, { data: calls, error: cErr }] = await Promise.all([
+    sb.rpc("admin_member_activity"),
+    sb.from("calls").select("*").eq("client_id", PROCLEAN_ID).order("started_at", { ascending: false }).limit(100),
+  ]);
+  const m = (members || []).find((x) => x.business_name === chris.business_name);
+  const login = mErr || !m ? "Couldn't check his login." : !m.has_login ? "No login created yet." : !m.last_sign_in ? "Login ready, not signed in yet." : `Last signed in ${ago(m.last_sign_in)}.`;
+  const list = cErr ? '<div class="card empty"><p>Couldn\'t load his calls. Reload to try again.</p></div>'
+    : (calls || []).length ? calls.map((c) => callRow(c)).join("")
+    : '<div class="card empty"><p>No calls yet.</p></div>';
+  return shell("proclean", `
+    <h1 style="margin-bottom:14px">ProClean</h1>
+    <div class="card panel-pad stack">
+      <p><strong>${esc(chris.business_name)}</strong> · Demo account</p>
+      <p class="small">${esc(m?.email || "")}<br>${esc(login)}<br>Demo number ${esc(chris.ai_number || "not set")}</p>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
+        <button class="btn primary" id="proclean-open">Open his portal</button>
+        <button class="btn" id="proclean-import">Fetch missing calls</button>
+      </div>
+      <p class="small muted" id="proclean-out"></p>
+    </div>
+    <section class="section"><div class="section-head"><h2>His calls (${(calls || []).length})</h2></div>${list}</section>`);
 }
 
 // =====================================================================
@@ -2422,6 +2453,7 @@ async function route() {
     else if (page === "agent") { await loadRequests(); html = viewAgent(); }
     else if (page === "account") html = viewAccount();
     else if (page === "admin") html = await viewAdmin();
+    else if (page === "proclean") html = await viewProclean();
     else if (page === "ads") html = await viewAds();
     else if (page === "qa") html = await viewQA();
     else html = viewHome();
@@ -2517,6 +2549,8 @@ async function renderBillingCard() {
     html = `<p class="muted">Confirming your payment…</p>`;
     billingPolls -= 1;
     setTimeout(renderBillingCard, 3000);
+  } else if (c?.plan_name === "Demo") {
+    html = "<p>This is a demo account. There is nothing to pay.</p>";
   } else {
     const end = c?.trial_ends_at;
     const inFree = end && new Date(end + "T23:59:59") >= new Date();
@@ -2720,6 +2754,21 @@ document.addEventListener("click", async (e) => {
   if (t.id === "push-off") { t.disabled = true; await pushOff(); renderPushCard(); return; }
   if (t.id === "push-test") { t.disabled = true; await pushTest(); t.disabled = false; return; }
   if (t.id === "signout") { await pushOff().catch(() => {}); await sb.auth.signOut(); return; }
+  if (t.id === "proclean-open") {
+    const pick = document.getElementById("biz");
+    if (pick) { location.hash = "#/"; pick.value = PROCLEAN_ID; pick.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+  if (t.id === "proclean-import") {
+    t.disabled = true;
+    const out = document.getElementById("proclean-out");
+    out.textContent = "Fetching. This can take a minute.";
+    const { data, error } = await sb.functions.invoke("import-calls", { body: { client_id: PROCLEAN_ID, days: 30 } });
+    t.disabled = false;
+    if (error) { out.textContent = "That didn't work. Try again in a minute."; return; }
+    const r = Object.values(data.report || {})[0];
+    if (r?.imported) route(); else out.textContent = "Nothing new to fetch.";
+    return;
+  }
   if (t.id === "import") {
     t.disabled = true;
     const out = document.getElementById("import-out");
