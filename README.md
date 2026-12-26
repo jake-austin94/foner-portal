@@ -49,6 +49,10 @@ The first time a customer opens the portal, foner admins' phones get a notificat
 4. In the portal, Admin → **Import past calls** with that business selected.
 5. Send them the link and temporary password; they can change it under Account.
 
+## Look
+
+`styles.css` holds the layout and colours. `glass.css` loads after it and adds the Liquid Glass look; removing its line from `index.html` puts the plain look back.
+
 ## Local preview
 
 Any static server works, e.g. `python3 -m http.server` in this folder, then open http://localhost:8000. Add `http://localhost:8000` to Supabase → Authentication → URL Configuration if you test sign-in emails.

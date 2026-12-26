@@ -448,8 +448,9 @@ select.input { appearance: auto; }
 .lostline { margin-top: 8px; color: var(--ink-3); font-weight: 600; }
 
 /* events */
-.evcard { display: grid; grid-template-columns: 64px 1fr; overflow: hidden; }
-.evcard .ev-time { padding: 12px 0 12px 12px; font-weight: 700; font-size: .875rem; border-left: 4px solid var(--kind-ink, var(--line-strong)); }
+/* At least 64px for a time; grows for a day such as "Yesterday" or "Sat 19 Dec" */
+.evcard { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr); overflow: hidden; }
+.evcard .ev-time { padding: 12px 10px 12px 12px; white-space: nowrap; font-weight: 700; font-size: .875rem; border-left: 4px solid var(--kind-ink, var(--line-strong)); }
 .evcard.ev-quote_visit .ev-time { border-color: var(--ev-visit); }
 .evcard.ev-job .ev-time { border-color: var(--ev-job); }
 .evcard.ev-callback .ev-time { border-color: var(--ev-call); }

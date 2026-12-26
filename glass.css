@@ -1,0 +1,156 @@
+/* Liquid Glass look for the foner app. Loads after styles.css and only changes how things look.
+   Glass is for what floats (tabs, top bar, switches, buttons, sheets). Cards stay calmer so text is easy to read. */
+:root {
+  --action-top: #2E70F0; --action-bottom: #1A5FE0;
+  --glass: rgba(255, 255, 255, .58);
+  --glass-strong: rgba(255, 255, 255, .8);
+  --glass-solid: #FFFFFF;
+  --card: rgba(255, 255, 255, .72);
+  --edge: rgba(255, 255, 255, .95);
+  --edge-low: rgba(255, 255, 255, .5);
+  --rim: rgba(10, 23, 48, .09);
+  --drop: rgba(10, 23, 48, .16);
+  --lens: rgba(26, 100, 232, .13);
+  --glow-1: rgba(26, 100, 232, .30);
+  --glow-2: rgba(59, 123, 240, .20);
+  --ink-3: #55607A;
+  --float: 14px;
+  --bar: 64px;
+  --top: 64px;
+  --radius-m: 18px; --radius-s: 14px; --radius-l: 34px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass: rgba(52, 78, 124, .34);
+    --glass-strong: rgba(20, 34, 60, .78);
+    --glass-solid: #14233D;
+    --card: rgba(38, 60, 100, .36);
+    --edge: rgba(214, 228, 255, .42);
+    --edge-low: rgba(214, 228, 255, .12);
+    --rim: rgba(160, 190, 245, .13);
+    --drop: rgba(0, 0, 0, .5);
+    --lens: rgba(94, 148, 255, .22);
+    --glow-1: rgba(59, 123, 240, .50);
+    --glow-2: rgba(59, 123, 240, .26);
+    --ink-3: #A3B0C8;
+    --action: #6EA0FF;
+  }
+}
+
+/* Soft foner-blue light behind everything, so the glass has something to pick up */
+.shell {
+  position: relative;
+  background:
+    radial-gradient(90% 340px at 88% -40px, var(--glow-1), transparent 72%),
+    radial-gradient(80% 380px at -10% 52%, var(--glow-2), transparent 72%),
+    radial-gradient(90% 320px at 100% 100%, var(--glow-2), transparent 72%),
+    var(--paper);
+}
+
+/* The glass itself: a tint, a lit top edge and a fine rim */
+.tabs, .topbar > a, .topbar .biz, .seg, .btn:not(.primary):not(.whatsapp):not(.ghost):not(.done),
+.filters button, .search, .weekbar .wstrip, .sheet, .rail, .topbar select {
+  background: linear-gradient(160deg, var(--edge-low), transparent 46%), var(--glass);
+  border: 1px solid var(--rim);
+  box-shadow: inset 0 1px 0 var(--edge), inset 0 -1px 0 var(--edge-low), 0 6px 20px -8px var(--drop);
+}
+
+/* Only what floats over moving content is blurred, so phones have less to draw while scrolling */
+.tabs, .topbar > a, .topbar .biz, .topbar select, .rail {
+  -webkit-backdrop-filter: blur(18px) saturate(1.7);
+  backdrop-filter: blur(18px) saturate(1.7);
+}
+
+/* Cards: tinted, not blurred, so long lists stay quick */
+.card, .mgrid {
+  background: linear-gradient(170deg, var(--edge-low), transparent 30%), var(--card);
+  border-color: var(--rim);
+  border-radius: 24px;
+  box-shadow: inset 0 1px 0 var(--edge-low), 0 10px 28px -18px var(--drop);
+}
+
+/* Top bar: two floating pieces rather than a slab */
+.topbar { background: none; border: 0; pointer-events: none; justify-content: space-between; z-index: 25; }
+.topbar > * { pointer-events: auto; }
+.topbar > a, .topbar .biz { display: flex; align-items: center; height: 44px; padding: 0 16px; border-radius: 22px; }
+.topbar .logo { height: 20px; }
+.topbar .biz { font-weight: 600; color: var(--ink); display: block; line-height: 42px; }
+.topbar select { height: 44px; padding: 0 14px; border-radius: 22px; font-weight: 600; max-width: calc(100vw - 180px); }
+.topbar select option { background: var(--glass-solid); color: var(--ink); }
+
+.band { background: none; color: var(--ink); padding-bottom: 20px; }
+.band .hello, .band .roi { color: var(--ink-2); }
+.lift { margin-top: 0; padding-top: 0; }
+
+/* Buttons */
+.btn { border-radius: 999px; }
+.btn.small { border-radius: 999px; min-height: 40px; }
+.btn.primary {
+  color: #fff; border: 1px solid rgba(255, 255, 255, .16);
+  background: linear-gradient(180deg, var(--action-top), var(--action-bottom));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 8px 22px -8px rgba(26, 100, 232, .75);
+}
+.btn.whatsapp { background: #0E7468; border-color: rgba(255, 255, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .42); }
+.btn { transition: transform .18s ease-out; }
+.btn:active, .tabs a:active, .filters button:active { transform: scale(.96); }
+.filters { padding-top: 6px; padding-bottom: 14px; }
+.filters button { min-height: 40px; padding: 0 16px; }
+.filters button[aria-pressed="true"] {
+  color: var(--paper); background: var(--ink); border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 6px 18px -8px var(--drop);
+}
+.search { border-radius: 24px; min-height: 48px; padding: 0 18px; }
+.search::placeholder { color: var(--ink-3); opacity: 1; }
+
+/* Calls | Jobs | Customers */
+.seg { padding: 4px; border-radius: 999px; }
+.seg a { border-radius: 999px; min-height: 40px; }
+.seg a[aria-current="page"] {
+  background: var(--lens); color: var(--ink);
+  box-shadow: inset 0 1px 0 var(--edge), inset 0 0 0 1px var(--rim);
+}
+.weekbar .wstrip { border-radius: 24px; padding: 4px; }
+.wday { border-radius: 20px; }
+.wday.today, .tabs .dot, .rail .dot, .seg-n, .voice-play.playing, .mcell.today .mday { background: var(--action-bottom); color: #fff; }
+.meter span { background: linear-gradient(180deg, var(--action-top), var(--action-bottom)); }
+.call .stripe { border-radius: 3px; margin: 14px 0 14px 8px; }
+.call { grid-template-columns: 12px 1fr auto; }
+
+/* Sheets float just off the edges */
+.scrim { background: rgba(7, 15, 28, .38); padding: 0 10px 10px; }
+.sheet { background: linear-gradient(170deg, var(--edge-low), transparent 24%), var(--glass-strong); border-radius: var(--radius-l); -webkit-backdrop-filter: blur(30px) saturate(1.7); backdrop-filter: blur(30px) saturate(1.7); }
+.sheet .input, .sheet textarea { background: var(--card); }
+#toast { border-radius: 999px; }
+
+@media (max-width: 959.98px) {
+  /* The page runs full height and slides under the floating bars */
+  .shell { display: block; }
+  .shell > main { height: 100%; padding: calc(var(--top) + env(safe-area-inset-top)) 0 calc(var(--bar) + var(--float) * 2 + env(safe-area-inset-bottom));
+    -webkit-mask-image: linear-gradient(#0000 6px, #000 72px, #000 calc(100% - 78px), #0000 calc(100% - 14px)); mask-image: linear-gradient(#0000 6px, #000 72px, #000 calc(100% - 78px), #0000 calc(100% - 14px)); }
+  .shell > .topbar { position: absolute; left: 0; right: 0; }
+  .shell > .tabs {
+    position: absolute; left: 16px; right: 16px; bottom: calc(var(--float) + env(safe-area-inset-bottom));
+    height: var(--bar); padding: 5px; border-radius: 999px;
+    box-shadow: inset 0 1px 0 var(--edge), inset 0 -1px 0 var(--edge-low), 0 14px 34px -10px var(--drop);
+  }
+  .tabs a { border-radius: 999px; color: var(--ink-2); transition: transform .18s ease-out; }
+  .tabs a[aria-current="page"] { background: var(--lens); box-shadow: inset 0 1px 0 var(--edge), inset 0 0 0 1px var(--rim); }
+  .tabs .dot { top: 4px; }
+  .donebar { bottom: 0; }
+  /* The tabs step aside while typing, so their space goes too */
+  .keyboard-open .shell > main { padding-bottom: 24px; -webkit-mask-image: linear-gradient(#0000 6px, #000 72px); mask-image: linear-gradient(#0000 6px, #000 72px); }
+}
+@media (min-width: 960px) {
+  .shell > .topbar { position: sticky; }
+  .topbar select { max-width: 320px; }
+  .rail { margin: 0 0 16px 16px; top: 64px; height: calc(100vh - 80px); border-radius: 28px; }
+  .split { height: calc(100vh - 64px); }
+  .rail a { border-radius: 999px; }
+  .rail a[aria-current="page"] { background: var(--lens); }
+  .split > .pane + .pane { border-left: 0; }
+}
+
+/* People who ask their phone for less see-through get solid surfaces */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .tabs, .topbar > a, .topbar .biz, .topbar select, .rail, .seg, .sheet, .card, .search, .filters button:not([aria-pressed="true"]) { background: var(--glass-solid) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
