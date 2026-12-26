@@ -34,6 +34,8 @@ const state = {
   moneyPeriod: "month",
   homePeriod: "all", // Home summary: "all" or "month". Not saved, so every reload starts on all time.
   recovery: false,
+  noSignal: false, // couldn't reach foner while opening, so we don't yet know who's signed in or their business
+  started: false, // the first sign-in check has finished
 };
 
 const app = document.getElementById("app");
@@ -650,7 +652,11 @@ function originalHeard(c) {
 
 async function viewCallDetail(id) {
   const { data: c, error } = await sb.from("calls").select("*").eq("id", id).maybeSingle();
-  if (error || !c) {
+  if (error) {
+    console.error(error);
+    return shell("calls", `<a class="back" href="#/calls">${I.back}Calls</a><div class="card empty" role="alert"><h3>Couldn't load this call</h3><p>Check your connection, then <button class="link" data-retry="1">try again</button>.</p></div>`);
+  }
+  if (!c) {
     return shell("calls", `<a class="back" href="#/calls">${I.back}Calls</a><div class="card empty"><h3>Call not found</h3><p>It may belong to a different business, or the link is out of date.</p></div>`);
   }
   if (c.client_id !== state.clientId && state.clients.some((x) => x.id === c.client_id)) {
@@ -1373,6 +1379,14 @@ function viewSetPassword() {
   </div></div>`;
 }
 
+function viewNoSignal() {
+  return `<div class="login"><div class="login-inner">
+    <img src="icons/logo-dark.png" alt="foner" width="155" height="40">
+    <div role="status"><h1>Can't reach foner</h1><p style="margin-top:8px">Check your signal or wifi. We'll keep trying, and your calls will appear as soon as you're back online.</p></div>
+    <button class="btn primary" data-retry="1">Try again</button>
+  </div></div>`;
+}
+
 function viewNoBusiness() {
   return `<div class="login"><div class="login-inner">
     <img src="icons/logo-dark.png" alt="foner" width="155" height="40">
@@ -1559,7 +1573,8 @@ function viewJobs() {
 async function viewJob(id) {
   let job = jobById(id);
   if (!job) {
-    const { data } = await sb.from("jobs").select("*").eq("id", id).maybeSingle();
+    const { data, error } = await sb.from("jobs").select("*").eq("id", id).maybeSingle();
+    if (error) throw error; // no connection isn't the same as a deleted job
     if (data && data.client_id !== state.clientId && state.clients.some((x) => x.id === data.client_id)) {
       state.clientId = data.client_id; store.set("foner.client", data.client_id);
       state.callsFor = null; await Promise.all([loadCalls(true), loadCRM(true)]); subscribe();
@@ -2432,6 +2447,7 @@ async function route() {
   if (route.lastHash !== hash) document.querySelectorAll(".scrim").forEach((s) => s.remove());
   if (!hash.startsWith("#/")) return; // auth redirect fragments are handled by supabase-js
   if (state.recovery) { app.innerHTML = viewSetPassword(); return; }
+  if (state.noSignal) { app.innerHTML = viewNoSignal(); return; }
   if (!state.session) { app.innerHTML = viewLogin(); return; }
   if (!state.clients.length) { app.innerHTML = viewNoBusiness(); return; }
   const [, page, id, action] = hash.split("/");
@@ -2704,6 +2720,11 @@ if ("serviceWorker" in navigator) {
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button, a");
   if (!t) return;
+  if (t.dataset.retry) {
+    t.disabled = true; t.textContent = "Trying…";
+    if (state.noSignal) await retryStart(); else await route();
+    return;
+  }
   if (await crmClick(t, e)) return;
   if (state.isAdmin && (await adsClick(t))) return;
   if (state.isAdmin && (await qaClick(t))) return;
@@ -2926,10 +2947,41 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 desktop.addEventListener("change", syncScreen);
 
 // ---------- boot ----------
+// supabase-js keeps the sign-in under this key, and clears it only when the sign-in has really ended.
+// So "no session, but still saved" means it couldn't be renewed, usually because there's no signal.
+const AUTH_KEY = `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
+
+let retryTimer = null, retrying = false;
+function showNoSignal() {
+  state.noSignal = true;
+  route();
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(retryStart, 10000);
+}
+async function retryStart() {
+  if (!state.noSignal || retrying) return;
+  retrying = true;
+  try {
+    const { data } = await sb.auth.getSession();
+    await onSession(data?.session || null);
+  } catch (e) { console.error(e); showNoSignal(); }
+  finally { retrying = false; }
+}
+window.addEventListener("online", () => {
+  if (state.noSignal) retryStart();
+  else if (document.querySelector("#main [data-retry]")) route();
+});
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") retryStart(); });
+// Renewing an old sign-in on a bad connection can take half a minute: don't leave them on the logo
+setTimeout(() => { if (!state.started) showNoSignal(); }, 8000);
+
 async function onSession(session) {
+  state.started = true;
+  if (!session && store.get(AUTH_KEY)) { showNoSignal(); return; }
   state.session = session;
   state.email = session?.user?.email?.toLowerCase() || "";
   if (!session) {
+    state.noSignal = false;
     state.clients = []; state.calls = []; state.callsFor = null; state.requestsFor = null; state.isAdmin = false;
     if (state.channel) { sb.removeChannel(state.channel); state.channel = null; }
     route();
@@ -2938,7 +2990,8 @@ async function onSession(session) {
   try {
     const [{ data: admin }] = await Promise.all([sb.rpc("am_i_admin"), loadClients()]);
     state.isAdmin = admin === true;
-  } catch (e) { console.error(e); }
+  } catch (e) { console.error(e); showNoSignal(); return; }
+  state.noSignal = false;
   subscribe();
   sb.rpc("mark_opened").then(() => {});
   pushResync().catch(() => {});
@@ -2948,7 +3001,7 @@ async function onSession(session) {
 
 sb.auth.onAuthStateChange((event, session) => {
   if (event === "PASSWORD_RECOVERY") {
-    state.recovery = true; state.session = session;
+    state.recovery = true; state.session = session; state.started = true;
     history.replaceState(null, "", "#/");
     route();
     return;

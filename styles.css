@@ -326,6 +326,7 @@ label.field { display: grid; gap: 6px; font-weight: 600; font-size: .9375rem; }
   font-weight: 600; font-size: .9375rem; max-width: calc(100vw - 32px); transition: all .2s ease;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.show a, #toast.show button { pointer-events: auto; } /* Undo, Open and Book need to take taps */
 #toast a { color: inherit; }
 
 .err-box { padding: 14px 16px; border-radius: var(--radius-m); background: var(--nodetail-soft); color: var(--nodetail); font-weight: 600; }
