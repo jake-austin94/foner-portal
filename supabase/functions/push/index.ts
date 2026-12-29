@@ -2,7 +2,7 @@
 //
 //   POST { action: "key" }                     public VAPID key for the portal
 //   POST { action: "test" }                    signed-in user: test notification to their own devices
-//   POST { action: "call", call_id }           new call (database trigger, x-foner-key)
+//   POST { action: "call", call_id }           new call or hang-up (database trigger, x-foner-key)
 //   POST { action: "signin", member_id, dry? } customer's first portal open: tells foner admins' devices (database trigger, x-foner-key)
 //   POST { action: "run", dry?, at?, all? }    reminders (cron, x-foner-key): needs a price at 6pm UK, chase at 8am UK.
 //                                              `at` and `all` (every active business) only work with dry: nothing is sent.
@@ -11,7 +11,7 @@
 // The VAPID key pair is created here on first use and kept in private.secrets.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { ukParts, priceDue, chaseDue, callMessage, priceMessage, priceSummary, chaseMessage, chaseSummary, PRICE_HOUR, CHASE_HOUR, MAX_SINGLE } from "./rules.js";
+import { ukParts, priceDue, chaseDue, callMessage, canRingBack, priceMessage, priceSummary, chaseMessage, chaseSummary, PRICE_HOUR, CHASE_HOUR, MAX_SINGLE } from "./rules.js";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const SUBJECT = "mailto:foner.uk@gmail.com";
@@ -67,7 +67,7 @@ async function claim(clientId: string, kind: string, ref: string, slot: string) 
 async function onCall(callId: string) {
   const { data: c } = await db.from("calls").select("id,client_id,kind,hidden_reason,caller_name,caller_number,caller_id_number,summary,clients(push_enabled,active)").eq("id", callId).maybeSingle();
   const client = (c as any)?.clients;
-  if (!c || !client?.push_enabled || !client?.active || c.kind === "silent" || c.hidden_reason) return { skipped: true };
+  if (!c || !client?.push_enabled || !client?.active || (c.kind === "silent" && !canRingBack(c)) || c.hidden_reason) return { skipped: true };
   const subs = await subsFor(c.client_id);
   if (!subs.length) return { skipped: "no devices" };
   if (!(await claim(c.client_id, "call", c.id, ""))) return { skipped: "already sent" };

@@ -15,7 +15,7 @@ The customer portal for foner, the AI phone receptionist for UK trades. Plain HT
 - **Calendar**: quote visits, jobs and call-backs; week agenda on phones, month grid on desktop; a private subscribe link puts bookings into Apple/Google Calendar (`calendar` function).
 - **What foner made you**: calls → enquiries → quoted → won, £ quoted/won, win rate, average job, return on the foner subscription. Only jobs that started from a foner call count towards the headline.
 - **Unread**: calls stay bold until opened; "Mark as unread" on any call.
-- **Notifications** (businesses with `clients.push_enabled` on): turned on under Account, per phone. New call straight away; job with no price at 6pm UK, once more two days later (booked visits wait until after the visit); chase reminders at 8am UK on the chase day. Tapping a price notification opens Add price, which sets the chase reminder. iPhones need foner on the Home Screen (iOS 16.4+).
+- **Notifications** (businesses with `clients.push_enabled` on): turned on under Account, per phone. New call, or a caller who hung up without speaking (unless their number is withheld), straight away; job with no price at 6pm UK, once more two days later (booked visits wait until after the visit); chase reminders at 8am UK on the chase day. Tapping a price notification opens Add price, which sets the chase reminder. iPhones need foner on the Home Screen (iOS 16.4+).
 
 ## How data gets in
 

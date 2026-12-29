@@ -43,7 +43,14 @@ export function chaseDue(events, today) {
     && !["won", "booked", "completed", "lost"].includes(e.job?.stage));
 }
 
+// Rang but never spoke. Without a number there is nobody to ring back, so nothing is sent.
+export const canRingBack = (c) => /\d/.test(c.caller_id_number ?? "");
+export function hangupMessage(c) {
+  return { title: `Missed call: ${clip(c.caller_id_number, 40)}`, body: "They hung up without speaking. Tap to call them back.", url: `#/calls/${c.id}`, tag: `call-${c.id}` };
+}
+
 export function callMessage(c) {
+  if (c.kind === "silent") return hangupMessage(c);
   const name = clip(c.caller_name || c.caller_number || c.caller_id_number, 40);
   const fallback = c.kind === "no_details" ? "They didn't leave any details." : "Tap to see the details.";
   return { title: name ? `New call: ${name}` : "New call", body: clip(c.summary, 140) || fallback, url: `#/calls/${c.id}`, tag: `call-${c.id}` };

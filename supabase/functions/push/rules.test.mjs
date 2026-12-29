@@ -1,7 +1,7 @@
 // node --test supabase/functions/push/rules.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ukParts, priceDue, chaseDue, callMessage, priceMessage, chaseMessage } from "./rules.js";
+import { ukParts, priceDue, chaseDue, callMessage, canRingBack, priceMessage, chaseMessage } from "./rules.js";
 
 const at = (s) => new Date(s);
 const job = (o = {}) => ({ id: "j", stage: "new", quote_amount: null, created_at: "2026-11-02T10:00:00Z", ...o });
@@ -63,4 +63,11 @@ test("wording", () => {
   assert.equal(chaseMessage({ id: "e", customer: { name: "Sam" }, job: null, title: "Ring about gutters" }).title, "Call back Sam");
   assert.equal(callMessage({ id: "c", kind: "no_details" }).title, "New call");
   assert.equal(callMessage({ id: "c", kind: "enquiry", caller_name: "Jo", summary: "Wants a roof clean." }).body, "Wants a roof clean.");
+});
+test("hang-ups show the number and are only sent when there is one to ring", () => {
+  const c = { id: "c", kind: "silent", caller_id_number: "07700900123", summary: "The agent introduced itself." };
+  assert.deepEqual(callMessage(c), { title: "Missed call: 07700900123", body: "They hung up without speaking. Tap to call them back.", url: "#/calls/c", tag: "call-c" });
+  assert.equal(canRingBack(c), true);
+  assert.equal(canRingBack({ caller_id_number: "anonymous" }), false);
+  assert.equal(canRingBack({ caller_id_number: null }), false);
 });
