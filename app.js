@@ -455,13 +455,16 @@ async function setHandled(id, handled) {
 }
 
 // ---------- layout ----------
-// Bottom tabs and side rail: Home, Customers (calls, jobs, customers), Calendar, Settings.
+// Bottom tabs and side rail: Home, Customers (calls, jobs, customers), Calendar, Receptionist, Settings.
 const CUST_VIEWS = ["calls", "jobs", "customers"];
-const SETTINGS_PAGES = ["settings", "agent", "payments", "team", "billing", "account", "admin", "qa", "ads", "more"];
-// ProClean Direct (Chris) demo account: has its own tab, for foner admins only.
+const SETTINGS_PAGES = ["settings", "agent", "payments", "team", "billing", "account", "admin", "proclean", "qa", "ads", "more"];
+// ProClean Direct (Chris) demo account: has its own page under Settings, for foner admins only.
 const PROCLEAN_ID = "a1674334-c887-4cb5-97ae-57742a72c0e6";
 const lastCustView = () => (CUST_VIEWS.includes(store.get("foner.custview")) ? store.get("foner.custview") : "calls");
-const navKey = (active) => webOnly() && ["calls", "website"].includes(active) ? active : CUST_VIEWS.includes(active) ? "customers" : SETTINGS_PAGES.includes(active) ? "settings" : ["money", "website"].includes(active) ? "home" : active;
+// Customers get a Receptionist button of their own. foner admins reach it from Settings instead.
+const agentTab = () => !webOnly() && !state.isAdmin;
+const inSettings = (page) => SETTINGS_PAGES.includes(page) && !(page === "agent" && agentTab());
+const navKey = (active) => webOnly() && ["calls", "website"].includes(active) ? active : CUST_VIEWS.includes(active) ? "customers" : inSettings(active) ? "settings" : ["money", "website"].includes(active) ? "home" : active;
 function nav(active) {
   const n = unread().length;
   const items = webOnly() ? [
@@ -473,9 +476,9 @@ function nav(active) {
     ["home", "#/", "Home", I.home],
     ["customers", `#/${lastCustView()}`, "Customers", I.account],
     ["calendar", "#/calendar", "Calendar", I.calendar],
+    ...(agentTab() ? [["agent", "#/agent", "Receptionist", I.agent]] : []),
     ["settings", "#/settings", "Settings", I.gear],
   ];
-  if (state.isAdmin) items.splice(3, 0, ["proclean", "#/proclean", "ProClean", I.phone]);
   const cur = navKey(active);
   const link = ([k, href, label, icon]) =>
     `<a href="${href}" ${k === cur ? 'aria-current="page"' : ""}>${icon}<span>${label}</span>${
@@ -509,7 +512,7 @@ function topbar() {
 
 function shell(active, inner, { bare = false } = {}) {
   const n = nav(active);
-  if (!bare && active !== "settings" && SETTINGS_PAGES.includes(active)) inner = `<a class="back" href="#/settings">${I.back}Settings</a>${inner}`;
+  if (!bare && active !== "settings" && inSettings(active)) inner = `<a class="back" href="#/settings">${I.back}Settings</a>${inner}`;
   if (!bare && (active === "money" || (active === "website" && !webOnly()))) inner = `<a class="back" href="#/">${I.back}Home</a>${inner}`;
   return `<div class="shell">${topbar()}${n.rail}<main id="main">${bare ? inner : `<div class="page">${inner}</div>`}</main>${n.tabs}</div>`;
 }
@@ -583,7 +586,6 @@ function viewHome() {
     </div></section>
     <div class="page lift">
       ${tickets}
-      <section class="section" id="wx-home" aria-labelledby="wx-h"></section>
       <div id="web-home"></div>
     </div>`, { bare: true });
   }
@@ -615,7 +617,6 @@ function viewHome() {
     </div></section>
     <div class="page lift">
       ${tickets}
-      <section class="section" id="wx-home" aria-labelledby="wx-h"></section>
       <div style="margin-top:26px">${todayHtml}</div>
       <section class="section" aria-labelledby="m-h">
         <div class="section-head"><h2 id="m-h">${allTime ? "All time" : "This month"}</h2><a href="#/money">More</a></div>
@@ -1092,7 +1093,7 @@ async function viewAdmin() {
     </section>`);
 }
 
-// ProClean tab (foner admin only): Chris's login, his demo calls and a way into his view.
+// ProClean page (foner admin only): Chris's login, his demo calls and a way into his view.
 async function viewProclean() {
   if (!state.isAdmin) { location.hash = "#/"; return ""; }
   const chris = state.clients.find((x) => x.id === PROCLEAN_ID);
@@ -1815,9 +1816,9 @@ function viewCalendar() {
       <div class="page-head"><h1>${monthName}</h1>
         <div class="cal-nav"><button class="btn small" data-cal="-month" aria-label="Previous month">${I.back}</button><button class="btn small" data-cal="today">Today</button><button class="btn small" data-cal="+month" aria-label="Next month">${I.next}</button><button class="btn primary small" data-new-event="1">${I.plus}Add</button></div></div>
       ${whoFilter()}
+      <section id="wx-card" aria-labelledby="wx-h"></section>
       <div class="legend"><span class="chip ek-quote_visit">Quote visit</span><span class="chip ek-job">Job</span><span class="chip ek-callback">Call back</span></div>
       <div class="mgrid">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<div class="mhead">${d}</div>`).join("")}${cells}</div>
-      <p class="muted small" id="wx-note" style="margin-top:12px"></p>
       ${feedCard}`);
   }
 
@@ -1836,8 +1837,8 @@ function viewCalendar() {
     <div class="page-head"><h1>${monthName}</h1><button class="btn primary small" data-new-event="1">${I.plus}Add</button></div>
     ${whoFilter()}
     ${weekBar(strip)}
+    <p class="muted small" id="wx-note"></p>
     <div class="agenda">${agenda}</div>
-    <p class="muted small" id="wx-note" style="margin-top:14px"></p>
     ${feedCard}`);
 }
 
@@ -1868,12 +1869,12 @@ const wxSay = (d) => `${WX_WORD[d.sky]}, ${d.temp} degrees, ${d.rain >= 0.2 ? `$
 const wxSlot = (k, small = false) => `<span class="wx" data-wx="${k}" ${small ? "data-small" : ""}></span>`;
 
 // The forecast's licence needs this credit. It can sit on a page of its own, as long as that's easy to find.
-const wxCredit = () => `<section class="section"><div class="section-head"><h2>Credits</h2></div>
-      <div class="card panel-pad"><p class="small">Weather is based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></div></section>`;
+const wxCredit = () => (webOnly() ? "" : `<section class="section"><div class="section-head"><h2>Credits</h2></div>
+      <div class="card panel-pad"><p class="small">Weather is based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></div></section>`);
 
 function weatherCard() {
   const head = (extra = "") => `<div class="section-head"><h2 id="wx-h">Weather</h2>${extra}</div>`;
-  if (!wx.spot) return `${head()}<div class="card panel-pad stack"><p class="small">See the next 7 days where you work, here and in your calendar.</p>
+  if (!wx.spot) return `${head()}<div class="card panel-pad stack"><p class="small">See the next 7 days where you work, next to your bookings.</p>
       <div class="ns-acts"><button class="btn primary" data-wx-here>${I.map}Use my location</button><button class="btn" data-wx-type>Type a town or postcode</button></div></div>`;
   const change = `<button class="link small" data-wx-type aria-label="Change weather location from ${esc(wx.spot.name || "your area")}">${esc(wx.spot.name || "Your area")}, change</button>`;
   const days = wxDays();
@@ -1890,7 +1891,7 @@ function weatherCard() {
 
 // Fills the weather into whatever screen is showing, without redrawing the rest of it
 function paintWeather() {
-  const box = document.getElementById("wx-home");
+  const box = document.getElementById("wx-card");
   if (box) box.innerHTML = weatherCard();
   const by = Object.fromEntries(wxDays().map((d) => [d.day, d]));
   document.querySelectorAll("[data-wx]").forEach((el) => {
@@ -1900,7 +1901,8 @@ function paintWeather() {
   });
   const note = document.getElementById("wx-note");
   if (note) note.innerHTML = !wx.spot ? `<button class="link" data-wx-here>Show the weather for your area</button>`
-    : wxDays().length ? `Weather for ${esc(wx.spot.name || "your area")}. <button class="link" data-wx-type>Change place</button>` : "";
+    : wxDays().length ? `Weather for ${esc(wx.spot.name || "your area")}, 6am to 7pm. <button class="link" data-wx-type>Change place</button>`
+    : wx.error ? `Couldn't get the forecast. <button class="link" data-wx-again>Try again</button>` : "";
 }
 async function showWeather(force = false) {
   paintWeather();
@@ -2111,7 +2113,7 @@ function viewSettings() {
     ["#/billing", I.money, "Plan and billing", "Your plan, payments and invoices"],
     ["#/account", I.gear, "Account", `${client()?.push_enabled ? "Notifications, password" : "Password"}, home screen and help`],
   ] : [
-    ["#/agent", I.agent, "Receptionist", "Opening line, voice, what it knows and change requests"],
+    ...(agentTab() ? [] : [["#/agent", I.agent, "Receptionist", "Opening line, voice, what it knows and change requests"]]),
     ...(invoicing() ? [["#/payments", I.money, "Getting paid", "Who owes you, card payments and bank details"]] : []),
     ...(teamOn() ? [["#/team", I.account, "Workers", "Give people their own login and diary"]] : []),
     ["#/billing", I.money, "Plan and billing", "Your plan, payments and invoices"],
@@ -2119,6 +2121,7 @@ function viewSettings() {
   ];
   const admin = state.isAdmin ? [
     ["#/admin", I.admin, "Admin", "Requests from every business"],
+    ["#/proclean", I.phone, "ProClean", "Chris's login, demo calls and portal"],
     ["#/qa", I.qa, "Call QA", "Fixes the nightly call review wants you to approve"],
     ["#/ads", I.ads, "Ads", "Which adverts bring sign-ups and customers"],
   ] : [];
@@ -2683,7 +2686,7 @@ async function route() {
   if (page === "billing") renderBillingCard();
   if (page === "payments" && invoicing()) renderCardStatus();
   if (!page) renderWebHome();
-  if (!page || page === "calendar") showWeather();
+  if (page === "calendar") showWeather();
   if (CUST_VIEWS.includes(page)) store.set("foner.custview", page);
   // A "needs a price" notification opens straight on the Add price sheet
   if (page === "jobs" && id && action === "price") {

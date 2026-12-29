@@ -681,4 +681,7 @@ a.web-home .row { grid-template-columns: repeat(3, 1fr); }
 .wx-week .windy, .wx-in .windy { color: var(--wx-windy); }
 :root { --wx-sun: #A85B00; --wx-windy: #B3261E; }
 @media (prefers-color-scheme: dark) { :root { --wx-sun: #FFC24B; --wx-windy: #FF8A80; } }
-#wx-home:empty, #wx-note:empty { display: none; }
+#wx-card:empty, #wx-note:empty { display: none; }
+#wx-card { margin-bottom: 18px; }
+#wx-card .ns-acts { max-width: 480px; }
+@media (max-width: 359px) { .tabs:has(a:nth-child(5)) a > span:not(.dot) { font-size: .5625rem; } }
