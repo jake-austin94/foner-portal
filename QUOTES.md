@@ -29,6 +29,7 @@ Direct charges on the cleaner's own Stripe account (Accounts v2, full Dashboard)
 1. Set up Connect on foner's Stripe account and give the restricted key write access to Connect accounts, account links and Checkout Sessions on connected accounts.
 2. `supabase functions deploy quotes-webhook --no-verify-jwt`
 3. Stripe → Webhooks → add `https://lkfriflskqyvwaknzbet.supabase.co/functions/v1/quotes-webhook`, **Events from: Connected accounts**, with `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`. Save its secret as `STRIPE_CONNECT_WEBHOOK_SECRET`.
+   Card buttons stay hidden until that secret exists.
 4. Try it in a Stripe sandbox first. So far it has only been tested against a stand-in for Stripe.
 
 ## Step 3: paid texts

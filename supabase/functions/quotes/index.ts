@@ -20,6 +20,9 @@ const SITE = (Deno.env.get("SITE_URL") ?? "https://app.foner.uk").replace(/\/$/,
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", { apiVersion: "2026-10-28.endive" as never, httpClient: Stripe.createFetchHttpClient() });
 const db = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
+// Cards stay off until the webhook that records them is set up, so money can never arrive unnoticed.
+const CARDS = !!Deno.env.get("STRIPE_CONNECT_WEBHOOK_SECRET");
+
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -191,6 +194,7 @@ async function saveBank(user: Awaited<ReturnType<typeof ownerClient>>, b: Row) {
 // The cleaner's own Stripe account: Stripe collects its fees from them and carries the risk, not foner.
 async function connect(user: Awaited<ReturnType<typeof ownerClient>>, b: Row) {
   const biz = await business(user, b.client_id);
+  if (!CARDS) throw new Stop(503, "Card payments aren't switched on yet");
   let id = must(await db.from("payment_settings").select("stripe_account_id").eq("client_id", biz.id).maybeSingle())?.stripe_account_id;
   if (!id) {
     const account = await stripe.v2.core.accounts.create({
@@ -212,6 +216,7 @@ async function connect(user: Awaited<ReturnType<typeof ownerClient>>, b: Row) {
 }
 async function connectStatus(user: Awaited<ReturnType<typeof ownerClient>>, b: Row) {
   const biz = await business(user, b.client_id);
+  if (!CARDS) return { off: true };
   const s = must(await db.from("payment_settings").select("*").eq("client_id", biz.id).maybeSingle()) as Row | null;
   if (!s?.stripe_account_id) return { started: false, ready: false };
   const a = await stripe.v2.core.accounts.retrieve(s.stripe_account_id, { include: ["configuration.merchant"] });
@@ -233,7 +238,7 @@ async function view(doc: Row) {
     business: biz.business_name, phone: biz.ai_number, number: doc.number, name: doc.to_name, status: doc.status,
     lines: doc.lines, note: doc.note, total: doc.total, deposit: doc.deposit, paid, due: dueNow(doc, paid),
     expires_on: doc.expires_on, expired: doc.status === "sent" && doc.expires_on < today(), due_on: doc.due_on,
-    card: !!pay?.cards_ready, bank: pay?.account_number ? { name: pay.bank_name, sort: pay.sort_code, account: pay.account_number } : null,
+    card: CARDS && !!pay?.cards_ready, bank: pay?.account_number ? { name: pay.bank_name, sort: pay.sort_code, account: pay.account_number } : null,
   };
 }
 async function answer(doc: Row, yes: boolean) {
@@ -258,7 +263,7 @@ async function pay(doc: Row) {
   const [s, got] = await Promise.all([db.from("payment_settings").select("stripe_account_id, cards_ready").eq("client_id", doc.client_id).maybeSingle().then(must), payments(doc.id)]);
   const paid = paidSum(got), due = dueNow(doc, paid);
   if (due <= 0) throw new Stop(409, "There's nothing to pay right now.");
-  if (!s?.cards_ready) throw new Stop(409, "Card payment isn't available. Please pay by bank transfer.");
+  if (!CARDS || !s?.cards_ready) throw new Stop(409, "Card payment isn't available. Please pay by bank transfer.");
   const make = (extra: string) => stripe.checkout.sessions.create({
     mode: "payment",
     line_items: [{ quantity: 1, price_data: { currency: "gbp", unit_amount: due, product_data: { name: doc.status === "accepted" ? `Deposit for quote ${doc.number}` : `Invoice ${doc.number}` } } }],

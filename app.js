@@ -2652,6 +2652,7 @@ async function renderCardStatus() {
   if (!box) return;
   try {
     const s = await quotesFn("connect_status");
+    if (s.off) { box.innerHTML = `<p class="muted small">Card payments aren't switched on yet. Customers can pay by bank transfer.</p>`; return; }
     box.innerHTML = s.ready
       ? `<p><strong>Card payments are on.</strong></p><p class="muted small">Money goes straight into your own Stripe account. <a href="https://dashboard.stripe.com" target="_blank" rel="noopener">Open Stripe</a></p>`
       : `<p>${s.started ? "Stripe still needs a few details from you." : "Let customers pay by card. This is optional."}</p>
