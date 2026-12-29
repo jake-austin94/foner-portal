@@ -2587,6 +2587,7 @@ async function crmClick(t, e) {
     const { error } = await sb.from("calls").update(patch).eq("id", d.call);
     if (error) { toast(`Couldn't update: ${esc(error.message)}`); return true; }
     if (call) Object.assign(call, patch);
+    webCache.clear(); // website numbers leave out hidden forms
     if (reason) {
       toast(`Hidden as ${reason === "spam" ? "spam" : webOnly() ? "a test" : "a test call"}. <button class="link" style="color:inherit" data-hide="" data-call="${d.call}">Undo</button>`, 6000);
       location.hash = "#/calls";
@@ -2598,6 +2599,7 @@ async function crmClick(t, e) {
     const { error } = await sb.from("calls").delete().eq("id", d.delCall);
     if (error) { toast(`Couldn't delete: ${esc(error.message)}`); return true; }
     state.calls = state.calls.filter((c) => c.id !== d.delCall);
+    webCache.clear();
     toast(webOnly() ? "Enquiry deleted." : "Call deleted.");
     location.hash = "#/calls";
     return true;
