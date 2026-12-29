@@ -1951,6 +1951,7 @@ function viewMoney() {
 
 function viewSettings() {
   const links = webOnly() ? [
+    ["#/billing", I.money, "Plan and billing", "Your plan, payments and invoices"],
     ["#/account", I.gear, "Account", `${client()?.push_enabled ? "Notifications, password" : "Password"}, home screen and help`],
   ] : [
     ["#/agent", I.agent, "Receptionist", "Opening line, voice, what it knows and change requests"],
@@ -1972,7 +1973,7 @@ function viewBilling() {
     <h1 style="margin-bottom:14px">Plan and billing</h1>
     <div class="card">
       <div class="setting"><span class="k">Business</span><p class="v">${esc(c?.business_name || "")}</p></div>
-      <div class="setting"><span class="k">Plan</span><p class="v">${esc(c?.plan_name || "")}, ${c?.plan_minutes || 60} call minutes a month</p></div>
+      <div class="setting"><span class="k">Plan</span><p class="v">${esc(c?.plan_name || "")}${webOnly() ? (c?.price_lookup_key ? `, £${Number(c.monthly_price || 0)} a month` : "") : `, ${c?.plan_minutes || 60} call minutes a month`}</p></div>
     </div>
     ${billingVisible() ? `<section class="section">
       <div class="section-head"><h2>Billing</h2></div>
@@ -2475,7 +2476,7 @@ async function route() {
   if (!state.session) { app.innerHTML = viewLogin(); return; }
   if (!state.clients.length) { app.innerHTML = viewNoBusiness(); return; }
   const [, page, id, action] = hash.split("/");
-  if (webOnly() && ["jobs", "customers", "calendar", "money", "agent", "billing"].includes(page)) { location.replace("#/"); return; }
+  if (webOnly() && ["jobs", "customers", "calendar", "money", "agent"].includes(page)) { location.replace("#/"); return; }
   let html;
   try {
     await Promise.all([loadCalls(), loadCRM()]);
@@ -2579,7 +2580,7 @@ async function renderBillingCard() {
     html = (trialing
       ? `<p>${celebrate ? GREEN_TICK : ""}<strong>Card saved.</strong> Your free month carries on. ${b.cancel_at_period_end ? "You've cancelled, so nothing will be taken." : `Your first payment of ${amount} is on ${when}.`}</p>
       <p class="small muted">${b.cancel_at_period_end ? "" : "Cancel any time before then and nothing is taken."}</p>`
-      : `<p>${celebrate ? GREEN_TICK : ""}<strong>Your plan is active.</strong> ${every} plan, ${c?.plan_minutes || 60} call minutes a month.</p>
+      : `<p>${celebrate ? GREEN_TICK : ""}<strong>Your plan is active.</strong> ${webOnly() ? `${amount} ${b.billing_interval === "year" ? "a year" : "a month"}` : `${every} plan, ${c?.plan_minutes || 60} call minutes a month`}.</p>
       <p class="small muted">${b.current_period_end ? (b.cancel_at_period_end ? `It ends on ${fullDate(b.current_period_end)}.` : `Next payment on ${fullDate(b.current_period_end)}.`) : ""}</p>`)
       + `<div><button class="btn" id="bill-manage">Manage billing</button></div>`;
   } else if (["past_due", "unpaid"].includes(status)) {
@@ -2600,7 +2601,7 @@ async function renderBillingCard() {
     const trialLine = inFree ? (own ? `<strong>Your plan starts after ${fullDate(end)}.</strong> ${esc(c?.plan_name || "Your plan")}, ${price} a month.` : `<strong>Keep foner after your free month.</strong> Your free month runs until ${fullDate(end)}.`)
       : end ? (own ? "" : "Your free month has ended.") : "";
     html = `${trialLine ? `<p>${trialLine}</p>` : ""}
-      <p class="small muted">${inFree ? `Add your card now and nothing is taken until ${fullDate(end)}. Do nothing and foner simply stops.` : "Pay when you're ready. Cancel any time."}</p>
+      <p class="small muted">${inFree ? `Add your card now and nothing is taken until ${fullDate(end)}. Do nothing and foner simply stops.` : webOnly() && own ? `Your first ${price} is taken when you add your card, then ${price} every month. Cancel any time.` : "Pay when you're ready. Cancel any time."}</p>
       <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
         <button class="btn primary" id="bill-month">${inFree ? `Add card, ${price} a month` : `Pay monthly, ${price}`}</button>
         ${own ? "" : `<button class="btn" id="bill-year">${inFree ? "Add card, £490 a year" : "Pay yearly, £490"} <span class="small muted">(2 months free)</span></button>`}
@@ -2621,8 +2622,8 @@ async function renderBillingCard() {
       <p class="small muted"><strong>foner admin</strong> · ${esc(c?.business_name || "")}</p>
       <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
         <button class="btn small" id="bill-copy-month">Copy payment link (monthly)</button>
-        <button class="btn small" id="bill-copy-year">Copy payment link (yearly)</button>
-        <button class="btn small" id="bill-topup">Add 30-minute top-up</button>
+        ${c?.price_lookup_key ? "" : `<button class="btn small" id="bill-copy-year">Copy payment link (yearly)</button>`}
+        ${webOnly() ? "" : `<button class="btn small" id="bill-topup">Add 30-minute top-up</button>`}
       </div>
       <p class="small muted">Payment links expire after 24 hours. In emails, link to app.foner.uk and the customer taps Pay there for a fresh one.</p>`;
   }

@@ -51,7 +51,7 @@ The first time a customer opens the portal, foner admins' phones get a notificat
 
 ### Website only, no receptionist
 
-Set `details` to `{"website_only": true}` and leave `agent_id` empty. They get Home, Enquiries (website forms), Website (visitor numbers) and Settings; everything about calls, jobs, billing and the receptionist is hidden. Keep `push_enabled` off: the 6pm price and 8am chase reminders need the Jobs screens. Link their site by setting `web_sites.client_id`; skip step 4.
+Set `details` to `{"website_only": true}` and leave `agent_id` empty. They get Home, Enquiries (website forms), Website (visitor numbers) and Settings (with Plan and billing); everything about calls, jobs and the receptionist is hidden. To charge them, make a monthly price in Stripe with its own lookup key, then set `price_lookup_key` and `monthly_price`; without those they are offered the £49 receptionist plan. Keep `push_enabled` off: the 6pm price and 8am chase reminders need the Jobs screens. Link their site by setting `web_sites.client_id`; skip step 4.
 
 ## Look
 
