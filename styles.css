@@ -636,3 +636,14 @@ body { overscroll-behavior-x: none; }
 .web-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 a.web-home { text-decoration: none; color: inherit; }
 a.web-home .row { grid-template-columns: repeat(3, 1fr); }
+
+/* ---------- quotes and invoices ---------- */
+.doc-lines { margin: 0; }
+.doc-lines div, .doc-total { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.doc-lines dt { overflow-wrap: anywhere; }
+.doc-lines dd { margin: 0; white-space: nowrap; }
+.doc-lines .t { font-weight: 700; }
+.doc-lines div:last-child, .doc-total { border-bottom: 0; }
+.doc-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px 48px; gap: 8px; }
+.ns-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.morelink.owed { grid-template-columns: 1fr auto; }

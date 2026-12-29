@@ -23,6 +23,8 @@ const state = {
   customers: [],
   jobs: [],
   events: [],
+  docs: [], // quotes and invoices, only for businesses with invoicing_enabled
+  docPays: [],
   crmFor: null,
   channel: null,
   filter: "todo",
@@ -301,7 +303,21 @@ async function loadCRM(force = false) {
   state.customers = cu.data || [];
   state.jobs = jo.data || [];
   state.events = ev.data || [];
+  if (invoicing()) await loadDocs();
+  else { state.docs = []; state.docPays = []; }
   state.crmFor = state.clientId;
+}
+
+// Quotes and invoices. The browser only reads these; the `quotes` function does every change.
+const invoicing = () => client()?.invoicing_enabled === true && !webOnly();
+async function loadDocs() {
+  const [d, p] = await Promise.all([
+    sb.from("job_docs").select("*").eq("client_id", state.clientId).order("created_at", { ascending: false }).limit(1000),
+    sb.from("job_payments").select("*").eq("client_id", state.clientId).order("created_at").limit(3000),
+  ]);
+  if (d.error || p.error) throw d.error || p.error;
+  state.docs = d.data || [];
+  state.docPays = p.data || [];
 }
 
 // Small write helpers that keep the local copy in step
@@ -428,7 +444,7 @@ async function setHandled(id, handled) {
 // ---------- layout ----------
 // Bottom tabs and side rail: Home, Customers (calls, jobs, customers), Calendar, Settings.
 const CUST_VIEWS = ["calls", "jobs", "customers"];
-const SETTINGS_PAGES = ["settings", "agent", "billing", "account", "admin", "qa", "ads", "more"];
+const SETTINGS_PAGES = ["settings", "agent", "payments", "billing", "account", "admin", "qa", "ads", "more"];
 // ProClean Direct (Chris) demo account: has its own tab, for foner admins only.
 const PROCLEAN_ID = "a1674334-c887-4cb5-97ae-57742a72c0e6";
 const lastCustView = () => (CUST_VIEWS.includes(store.get("foner.custview")) ? store.get("foner.custview") : "calls");
@@ -1628,6 +1644,7 @@ async function viewJob(id) {
     ["Notes", job.notes && esc(job.notes)],
   ].filter(([, v]) => v);
   const steps_ = nextSteps(job);
+  if (invoicing()) await loadDocs(); // the customer may have accepted or paid since the last look
   return shell("jobs", `
     <div class="back-row"><a class="back" href="#/jobs">${I.back}Jobs</a><button class="btn ghost small" data-edit-job="${job.id}">Edit</button></div>
     <div class="detail-head">
@@ -1645,6 +1662,7 @@ async function viewJob(id) {
       <h2>Price</h2>${priceStrip(job)}
       ${steps_ ? `<div class="ns-acts" style="margin-top:10px">${steps_}</div>` : ""}
     </div></section>
+    ${docPanel(job)}
     <section class="section"><ol class="stepper ${lost ? "is-lost" : ""}" aria-label="Progress">${steps}</ol>
       ${lost ? `<p class="lostline">Lost${job.lost_reason ? `: ${esc(job.lost_reason)}` : ""}</p>` : ""}</section>
     ${facts.length ? `<section class="section"><div class="section-head"><h2>Details</h2></div><dl class="card facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></section>` : ""}
@@ -1955,6 +1973,7 @@ function viewSettings() {
     ["#/account", I.gear, "Account", `${client()?.push_enabled ? "Notifications, password" : "Password"}, home screen and help`],
   ] : [
     ["#/agent", I.agent, "Receptionist", "Opening line, voice, what it knows and change requests"],
+    ...(invoicing() ? [["#/payments", I.money, "Getting paid", "Who owes you, card payments and bank details"]] : []),
     ["#/billing", I.money, "Plan and billing", "Your plan, payments and invoices"],
     ["#/account", I.gear, "Account", "Notifications, password, home screen and help"],
   ];
@@ -2491,6 +2510,7 @@ async function route() {
     else if (page === "website") html = await viewWebsite();
     else if (page === "settings") html = viewSettings();
     else if (page === "more") { history.replaceState(null, "", "#/settings"); html = viewSettings(); }
+    else if (page === "payments" && invoicing()) { await loadDocs(); html = await viewPayments(); }
     else if (page === "billing") html = viewBilling();
     else if (page === "agent") { await loadRequests(); html = viewAgent(); }
     else if (page === "account") html = viewAccount();
@@ -2516,6 +2536,7 @@ async function route() {
   route.lastHash = hash;
   if (page === "account") renderPushCard();
   if (page === "billing") renderBillingCard();
+  if (page === "payments" && invoicing()) renderCardStatus();
   if (!page) renderWebHome();
   if (CUST_VIEWS.includes(page)) store.set("foner.custview", page);
   // A "needs a price" notification opens straight on the Add price sheet
@@ -2525,6 +2546,140 @@ async function route() {
     const j = jobById(id);
     if (j && ["new", "visit_booked", "quoted"].includes(j.stage)) priceSheet(j);
   }
+}
+
+// ---------- quotes, invoices and getting paid ----------
+const pence = (p) => "£" + (p / 100).toLocaleString("en-GB", { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const docFor = (jobId) => state.docs.find((d) => d.job_id === jobId);
+const docPaid = (d) => state.docPays.filter((p) => p.doc_id === d.id).reduce((a, p) => a + p.amount - p.refunded, 0);
+const docDue = (d) => Math.max(0, d.status === "accepted" ? d.deposit - docPaid(d) : d.status === "invoiced" ? d.total - docPaid(d) : 0);
+const quotesFn = (action, body = {}) => billingFn("quotes", { action, client_id: state.clientId, ...body });
+
+function docStatus(d) {
+  const due = docDue(d);
+  if (d.status === "sent") return d.expires_on < todayKey() ? ["Quote expired", "lost"] : ["Waiting for an answer", "quoted"];
+  if (d.status === "declined") return ["They said no", "lost"];
+  if (d.status === "accepted") return due ? ["Accepted, deposit due", "quoted"] : [d.deposit ? "Accepted, deposit paid" : "Accepted", "won"];
+  if (d.status === "invoiced") return d.due_on < todayKey() ? ["Payment overdue", "lost"] : ["Waiting for payment", "quoted"];
+  return ["Paid in full", "won"];
+}
+
+function docPanel(job) {
+  if (!invoicing() || job.stage === "lost") return "";
+  const d = docFor(job.id);
+  const b = (kind, label, primary) => `<button class="btn ${primary ? "primary" : ""}" data-doc-send="${kind}" data-job="${job.id}">${label}</button>`;
+  if (!d) {
+    const won = ["won", "booked", "completed"].includes(job.stage);
+    return `<section class="section"><div class="section-head"><h2>Quote and invoice</h2></div><div class="card panel-pad stack">
+      <p class="muted small">${won ? "Email an invoice they can pay from their phone." : "Email a quote they can accept from their phone."}</p>
+      <div class="ns-acts">${won ? b("invoice", "Write invoice", true) : b("quote", "Write quote", true)}</div></div></section>`;
+  }
+  const paid = docPaid(d), due = docDue(d), [label, cls] = docStatus(d);
+  const won = ["won", "booked", "completed"].includes(job.stage); // they may have said yes on the phone instead
+  const acts = d.status === "sent" && won ? b("invoice", "Job done, send invoice", true) : d.status === "sent" || d.status === "declined" ? b("quote", "Change and resend", false)
+    : d.status === "accepted" ? b("invoice", "Job done, send invoice", !due)
+    : d.status === "invoiced" ? b("invoice", "Change and resend", false) : "";
+  return `<section class="section"><div class="section-head"><h2>${["invoiced", "paid"].includes(d.status) ? "Invoice" : "Quote"} ${d.number}</h2><span class="chip st-${cls}">${label}</span></div>
+    <div class="card panel-pad stack">
+      <dl class="doc-lines">${d.lines.map((l) => `<div><dt>${esc(l.d)}</dt><dd>${pence(l.p)}</dd></div>`).join("")}
+        <div class="t"><dt>Total</dt><dd>${pence(d.total)}</dd></div>
+        ${paid ? `<div><dt>Paid so far</dt><dd>${pence(paid)}</dd></div>` : ""}
+        ${due ? `<div class="t"><dt>${d.status === "accepted" ? "Deposit due" : "Still to pay"}</dt><dd>${pence(due)}</dd></div>` : ""}</dl>
+      <p class="muted small">Sent to ${esc(d.to_email)}${d.status === "invoiced" ? `, due ${prettyDay(d.due_on).toLowerCase()}` : ""}.</p>
+      <div class="ns-acts">${acts}${due ? `<button class="btn" data-doc-paid="${d.id}" data-amount="${due}">${pence(due)} arrived by bank</button>` : ""}<button class="btn" data-doc-copy="${d.id}">Copy link</button></div>
+    </div></section>`;
+}
+
+function docSheet(kind, job) {
+  const cu = customerById(job.customer_id), d = docFor(job.id), invoice = kind === "invoice";
+  const start = d?.lines || [{ d: cap(job.service) || "", p: job.won_amount ?? job.quote_amount ? Math.round((job.won_amount ?? job.quote_amount) * 100) : null }];
+  const row = (l = {}) => `<div class="doc-row"><input class="input" name="d" aria-label="Item" maxlength="200" placeholder="What it's for" value="${esc(l.d || "")}"><input class="input" name="p" aria-label="Price in pounds" type="number" inputmode="decimal" min="0" step="0.01" placeholder="£" value="${l.p != null ? l.p / 100 : ""}"><button type="button" class="btn icon" data-doc-del aria-label="Remove item">×</button></div>`;
+  const pct = d?.total ? [0, 10, 20, 50].find((x) => Math.round((d.total * x) / 100) === d.deposit) ?? 0 : 0;
+  openSheet({
+    title: invoice ? "Send invoice" : "Send quote",
+    intro: `${esc(custName(cu))}${job.service ? `, ${esc(job.service)}` : ""}`,
+    body: `<div id="doc-rows" class="stack">${start.map(row).join("")}</div>
+      <button type="button" class="btn ghost small" data-doc-add style="justify-self:start">${I.plus}Add another item</button>
+      <div class="doc-total"><span>Total</span><strong id="doc-total"></strong></div>
+      ${invoice ? "" : `${fld("Deposit to book", `<select class="input" name="dep">${opt(0, "No deposit", pct === 0)}${opt(10, "10%", pct === 10)}${opt(20, "20%", pct === 20)}${opt(50, "50%", pct === 50)}</select>`)}
+      ${fld("Note", `<textarea class="input" name="note" rows="2" maxlength="1000" placeholder="Optional">${esc(d?.note || "")}</textarea>`)}`}
+      ${fld("Their email", `<input class="input" type="email" name="email" required value="${esc(d?.to_email || cu?.email || "")}" autocomplete="off">`)}
+      ${client()?.texts_enabled && /^(07|447|\+447)/.test(digits(cu?.phone)) ? `<label class="check"><input type="checkbox" name="text"> Text them the link too</label>` : ""}`,
+    submit: invoice ? "Send invoice" : "Send quote",
+    onSubmit: async (fd) => {
+      const names = fd.getAll("d"), prices = fd.getAll("p");
+      const lines = names.map((x, i) => ({ d: x.trim(), p: prices[i] === "" ? null : Math.round(Number(prices[i]) * 100) })).filter((l) => l.d || l.p != null);
+      try {
+        const res = await quotesFn("send", { kind, job_id: job.id, lines, deposit: Number(fd.get("dep") || 0), note: invoice ? d?.note || "" : fd.get("note"), email: fd.get("email"), text: fd.get("text") === "on" });
+        toast(`${invoice ? "Invoice" : "Quote"} sent.${res.text === "failed" ? " The text didn't go, but the email did." : ""}`);
+      } catch (e) { toast(esc(e.message), 6000); return false; }
+      await loadCRM(true).catch(() => {});
+      route();
+    },
+  });
+  const box = document.getElementById("doc-rows");
+  const sum = () => { document.getElementById("doc-total").textContent = pence([...box.querySelectorAll('[name="p"]')].reduce((a, i) => a + Math.round((Number(i.value) || 0) * 100), 0)); };
+  box.addEventListener("input", sum);
+  box.closest("form").addEventListener("click", (e) => {
+    if (e.target.closest("[data-doc-add]")) { box.insertAdjacentHTML("beforeend", row()); box.lastElementChild.querySelector("input").focus(); }
+    if (e.target.closest("[data-doc-del]")) { if (box.children.length > 1) e.target.closest(".doc-row").remove(); sum(); }
+  });
+  sum();
+}
+
+async function viewPayments() {
+  const { data: s, error } = await sb.from("payment_settings").select("*").eq("client_id", state.clientId).maybeSingle();
+  if (error) throw error;
+  const owed = state.docs.filter((d) => docDue(d) > 0);
+  const total = owed.reduce((a, d) => a + docDue(d), 0);
+  return shell("payments", `<h1 style="margin-bottom:14px">Getting paid</h1>
+    <div class="section-head"><h2>Owed to you</h2><strong>${pence(total)}</strong></div>
+    <div class="card">${owed.map((d) => `<a class="morelink owed" href="#/jobs/${d.job_id}"><span><strong>${esc(d.to_name || d.to_email)}</strong><span class="muted small">${docStatus(d)[0]}</span></span><strong>${pence(docDue(d))}</strong></a>`).join("") || '<div class="empty"><p>Nobody owes you anything right now.</p></div>'}</div>
+    <section class="section"><div class="section-head"><h2>Card payments</h2></div>
+      <div class="card panel-pad stack" id="card-status"><p class="muted small">Checking…</p></div></section>
+    <section class="section"><div class="section-head"><h2>Bank details</h2></div>
+      <form class="card panel-pad stack" id="bank-form">
+        <p class="muted small">Shown to customers who'd rather pay by bank transfer.</p>
+        ${fld("Account name", `<input class="input" name="bank_name" maxlength="80" autocomplete="off" value="${esc(s?.bank_name || "")}">`)}
+        <div class="two">${fld("Sort code", `<input class="input" name="sort_code" inputmode="numeric" maxlength="8" autocomplete="off" value="${esc(s?.sort_code?.replace(/(..)(..)(..)/, "$1-$2-$3") || "")}">`)}
+        ${fld("Account number", `<input class="input" name="account_number" inputmode="numeric" maxlength="8" autocomplete="off" value="${esc(s?.account_number || "")}">`)}</div>
+        <div><button class="btn" type="submit">Save bank details</button></div>
+      </form></section>`);
+}
+
+async function renderCardStatus() {
+  const box = document.getElementById("card-status");
+  if (!box) return;
+  try {
+    const s = await quotesFn("connect_status");
+    box.innerHTML = s.ready
+      ? `<p><strong>Card payments are on.</strong></p><p class="muted small">Money goes straight into your own Stripe account. <a href="https://dashboard.stripe.com" target="_blank" rel="noopener">Open Stripe</a></p>`
+      : `<p>${s.started ? "Stripe still needs a few details from you." : "Let customers pay by card. This is optional."}</p>
+        <p class="muted small">Money goes straight into your own Stripe account, and Stripe takes its card fee from each payment.</p>
+        <div><button class="btn primary" data-connect>${s.started ? "Finish Stripe set-up" : "Set up card payments"}</button></div>`;
+  } catch (e) { box.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; }
+}
+
+async function docClick(t) {
+  const d = t.dataset;
+  if (d.docSend) { const j = jobById(d.job); if (j) docSheet(d.docSend, j); return true; }
+  if (d.docCopy) {
+    const doc = state.docs.find((x) => x.id === d.docCopy);
+    try { await navigator.clipboard.writeText(new URL(`quote.html#${doc.token}`, location.href).href); toast("Link copied."); } catch { toast("Couldn't copy the link."); }
+    return true;
+  }
+  if (d.docPaid) {
+    t.disabled = true;
+    try { await quotesFn("mark_paid", { doc_id: d.docPaid, amount: Number(d.amount) }); toast("Marked as paid."); } catch (e) { toast(esc(e.message), 6000); }
+    route();
+    return true;
+  }
+  if ("connect" in d) {
+    t.disabled = true;
+    try { location.href = (await quotesFn("connect")).url; } catch (e) { toast(esc(e.message), 6000); t.disabled = false; }
+    return true;
+  }
+  return false;
 }
 
 // ---------- billing (Stripe) ----------
@@ -2752,6 +2907,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (await crmClick(t, e)) return;
+  if (await docClick(t)) return;
   if (state.isAdmin && (await adsClick(t))) return;
   if (state.isAdmin && (await qaClick(t))) return;
   if (await billingClick(t)) return;
@@ -2875,6 +3031,13 @@ document.addEventListener("submit", async (e) => {
     sb.rpc("mark_password_changed").then(() => {});
     if (state.recovery) { state.recovery = false; history.replaceState(null, "", "#/"); route(); }
     f.reset();
+    return;
+  }
+  if (f.id === "bank-form") {
+    e.preventDefault();
+    const btn = f.querySelector("button"); btn.disabled = true;
+    try { await quotesFn("save_bank", Object.fromEntries(new FormData(f))); toast("Bank details saved."); } catch (err) { toast(esc(err.message), 6000); }
+    btn.disabled = false;
     return;
   }
   if (f.dataset.note) {
