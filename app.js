@@ -49,6 +49,9 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
 const client = () => state.clients.find((c) => c.id === state.clientId) || null;
+// Customers with a website from foner but no receptionist: clients.details.website_only is true.
+// They get their website forms and visitor numbers, and none of the call, job or receptionist screens.
+const webOnly = () => client()?.details?.website_only === true;
 const firstName = (s) => String(s || "").trim().split(/\s+/)[0] || "";
 
 function toast(msg, ms = 3200) {
@@ -224,6 +227,7 @@ const unread = () => state.calls.filter((c) => live(c) && !c.read_at && c.kind !
 
 // ---------- icons ----------
 const I = {
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
   calls: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>',
   agent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6" rx="1.5"/><rect x="17.5" y="13" width="4" height="6" rx="1.5"/><path d="M19.5 19c0 1.5-2 2.5-5 2.5"/></svg>',
@@ -332,7 +336,7 @@ function subscribe() {
       const row = p.new;
       if (!row || state.calls.some((c) => c.id === row.id)) return;
       state.calls.unshift(row);
-      if (row.kind !== "silent") toast(`New call: ${esc(displayName(row))}. <a href="#/calls/${row.id}">Open</a>`, 6000);
+      if (row.kind !== "silent") toast(`New ${webOnly() ? "enquiry" : "call"}: ${esc(displayName(row))}. <a href="#/calls/${row.id}">Open</a>`, 6000);
       // The database links the call to a customer and job a moment later
       setTimeout(async () => { await loadCRM(true).catch(() => {}); route(); }, 1500);
       route();
@@ -428,10 +432,15 @@ const SETTINGS_PAGES = ["settings", "agent", "billing", "account", "admin", "qa"
 // ProClean Direct (Chris) demo account: has its own tab, for foner admins only.
 const PROCLEAN_ID = "a1674334-c887-4cb5-97ae-57742a72c0e6";
 const lastCustView = () => (CUST_VIEWS.includes(store.get("foner.custview")) ? store.get("foner.custview") : "calls");
-const navKey = (active) => CUST_VIEWS.includes(active) ? "customers" : SETTINGS_PAGES.includes(active) ? "settings" : ["money", "website"].includes(active) ? "home" : active;
+const navKey = (active) => webOnly() && ["calls", "website"].includes(active) ? active : CUST_VIEWS.includes(active) ? "customers" : SETTINGS_PAGES.includes(active) ? "settings" : ["money", "website"].includes(active) ? "home" : active;
 function nav(active) {
   const n = unread().length;
-  const items = [
+  const items = webOnly() ? [
+    ["home", "#/", "Home", I.home],
+    ["calls", "#/calls", "Enquiries", I.mail],
+    ["website", "#/website", "Website", I.globe],
+    ["settings", "#/settings", "Settings", I.gear],
+  ] : [
     ["home", "#/", "Home", I.home],
     ["customers", `#/${lastCustView()}`, "Customers", I.account],
     ["calendar", "#/calendar", "Calendar", I.calendar],
@@ -441,7 +450,7 @@ function nav(active) {
   const cur = navKey(active);
   const link = ([k, href, label, icon]) =>
     `<a href="${href}" ${k === cur ? 'aria-current="page"' : ""}>${icon}<span>${label}</span>${
-      k === "customers" && n ? `<span class="dot" aria-label="${n} unread">${n}</span>` : ""
+      k === (webOnly() ? "calls" : "customers") && n ? `<span class="dot" aria-label="${n} unread">${n}</span>` : ""
     }</a>`;
   return {
     rail: `<nav class="rail" aria-label="Main">${items.map(link).join("")}<div class="foot">Need a hand? <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></div></nav>`,
@@ -472,7 +481,7 @@ function topbar() {
 function shell(active, inner, { bare = false } = {}) {
   const n = nav(active);
   if (!bare && active !== "settings" && SETTINGS_PAGES.includes(active)) inner = `<a class="back" href="#/settings">${I.back}Settings</a>${inner}`;
-  if (!bare && (active === "money" || active === "website")) inner = `<a class="back" href="#/">${I.back}Home</a>${inner}`;
+  if (!bare && (active === "money" || (active === "website" && !webOnly()))) inner = `<a class="back" href="#/">${I.back}Home</a>${inner}`;
   return `<div class="shell">${topbar()}${n.rail}<main id="main">${bare ? inner : `<div class="page">${inner}</div>`}</main>${n.tabs}</div>`;
 }
 
@@ -505,9 +514,9 @@ function ticket(c) {
     </div>
     ${c.notes ? `<p class="small" style="color:var(--ink-2)">${esc(c.notes)}</p>` : ""}
     <div class="acts">
-      ${num ? `<a class="btn primary" href="tel:${digits(num)}">${I.phone}Call ${esc(firstName(c.caller_name) || prettyNumber(num))}</a>` : `<a class="btn" href="#/calls/${c.id}">Open call</a>`}
+      ${num ? `<a class="btn primary" href="tel:${digits(num)}">${I.phone}Call ${esc(firstName(c.caller_name) || prettyNumber(num))}</a>` : `<a class="btn" href="#/calls/${c.id}">Open ${webOnly() ? "enquiry" : "call"}</a>`}
       ${wa ? `<a class="btn whatsapp icon" href="${wa}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(displayName(c))}">${I.wa}</a>` : ""}
-      ${c.job_id && jobById(c.job_id) && jobById(c.job_id).quote_amount == null ? `<button class="btn icon price-ico" data-price="${c.job_id}" aria-label="Add price for ${esc(displayName(c))}">£</button>` : ""}
+      ${!webOnly() && c.job_id && jobById(c.job_id) && jobById(c.job_id).quote_amount == null ? `<button class="btn icon price-ico" data-price="${c.job_id}" aria-label="Add price for ${esc(displayName(c))}">£</button>` : ""}
       <button class="btn icon" data-done="${c.id}" aria-label="Mark ${esc(displayName(c))} as done">${I.check}</button>
     </div>
   </article>`;
@@ -534,8 +543,20 @@ function viewHome() {
     : "You're all caught up";
 
   const tickets = n
-    ? `<div class="list tickets">${list.slice(0, 6).map(ticket).join("")}</div>${n > 6 ? `<p style="margin-top:10px"><a href="#/calls">See all ${n} calls to do</a></p>` : ""}`
-    : `<div class="card empty"><h3>Nothing waiting</h3><p>When ${esc(c?.details?.receptionist_name || "your receptionist")} takes a call, the caller shows up here with a button to ring them straight back.</p></div>`;
+    ? `<div class="list tickets">${list.slice(0, 6).map(ticket).join("")}</div>${n > 6 ? `<p style="margin-top:10px"><a href="#/calls">See all ${n} ${webOnly() ? "enquiries" : "calls"} to do</a></p>` : ""}`
+    : `<div class="card empty"><h3>Nothing waiting</h3><p>${webOnly() ? "When someone fills in the form on your website, they show up here with a button to ring them straight back." : `When ${esc(c?.details?.receptionist_name || "your receptionist")} takes a call, the caller shows up here with a button to ring them straight back.`}</p></div>`;
+
+  if (webOnly()) {
+    return shell("home", `
+    <section class="band"><div class="band-inner">
+      <p class="hello">${greeting()}${c?.owner_name ? `, ${esc(c.owner_name)}` : ""}</p>
+      <h1 class="headline">${head}</h1>
+    </div></section>
+    <div class="page lift">
+      ${tickets}
+      <div id="web-home"></div>
+    </div>`, { bare: true });
+  }
 
   // Money (jobs that started from a foner call): all time by default, or just this month
   const mk = todayKey().slice(0, 7);
@@ -612,8 +633,9 @@ function filteredCalls() {
 
 function callsListHtml(currentId) {
   const nHidden = state.calls.filter((c) => c.hidden_reason).length;
-  const f = [["todo", `To do (${todo().length})`], ["unread", `Unread (${unread().length})`], ["all", "All"], ["enquiry", "Enquiries"], ["message", "Messages"], ["no_details", "No details"]];
-  if (state.calls.some(isWeb)) f.splice(4, 0, ["website", "Website forms"]);
+  const web = webOnly();
+  const f = web ? [["todo", `To do (${todo().length})`], ["unread", `Unread (${unread().length})`], ["all", "All"]] : [["todo", `To do (${todo().length})`], ["unread", `Unread (${unread().length})`], ["all", "All"], ["enquiry", "Enquiries"], ["message", "Messages"], ["no_details", "No details"]];
+  if (!web && state.calls.some(isWeb)) f.splice(4, 0, ["website", "Website forms"]);
   if (nHidden || state.filter === "hidden") f.push(["hidden", `Spam and tests (${nHidden})`]);
   const list = filteredCalls();
   let lastDay = "", rows = "";
@@ -623,11 +645,11 @@ function callsListHtml(currentId) {
     rows += callRow(c, c.id === currentId);
   }
   const empty = state.filter === "todo"
-    ? `<div class="card empty"><h3>You're all caught up</h3><p>Every call has been dealt with. <button class="link" data-filter="all">Show all calls</button></p></div>`
-    : `<div class="card empty"><h3>No calls match</h3><p>Try a different filter or search.</p></div>`;
+    ? `<div class="card empty"><h3>You're all caught up</h3><p>Every ${web ? "enquiry" : "call"} has been dealt with. <button class="link" data-filter="all">Show all ${web ? "enquiries" : "calls"}</button></p></div>`
+    : `<div class="card empty"><h3>No ${web ? "enquiries" : "calls"} match</h3><p>Try a different filter or search.</p></div>`;
   return `
-    ${custSwitch("calls")}<h1 class="sr-only">Calls</h1>
-    <label class="sr-only" for="q">Search calls</label>
+    ${web ? '<h1 style="margin-bottom:14px">Enquiries</h1>' : `${custSwitch("calls")}<h1 class="sr-only">Calls</h1>`}
+    <label class="sr-only" for="q">Search ${web ? "enquiries" : "calls"}</label>
     <input id="q" class="search" type="search" placeholder="Search name, address, number or job" value="${esc(state.query)}" autocomplete="off">
     <div class="filters" role="group" aria-label="Show">${f.map(([k, l]) => `<button data-filter="${k}" aria-pressed="${state.filter === k}">${l}</button>`).join("")}</div>
     <div class="list" id="call-list">${rows || empty}</div>`;
@@ -636,7 +658,7 @@ function callsListHtml(currentId) {
 function viewCalls() {
   if (desktop.matches) {
     return shell("calls", `<div class="split"><div class="pane">${callsListHtml(null)}</div>
-      <div class="pane"><div class="empty" style="margin-top:12vh"><h3>Pick a call</h3><p>Choose a call on the left to see the details, play it back and ring them.</p></div></div></div>`, { bare: true });
+      <div class="pane"><div class="empty" style="margin-top:12vh">${webOnly() ? "<h3>Pick an enquiry</h3><p>Choose one on the left to see what they asked for and ring them.</p>" : "<h3>Pick a call</h3><p>Choose a call on the left to see the details, play it back and ring them.</p>"}</div></div></div>`, { bare: true });
   }
   return shell("calls", callsListHtml(null));
 }
@@ -654,10 +676,10 @@ async function viewCallDetail(id) {
   const { data: c, error } = await sb.from("calls").select("*").eq("id", id).maybeSingle();
   if (error) {
     console.error(error);
-    return shell("calls", `<a class="back" href="#/calls">${I.back}Calls</a><div class="card empty" role="alert"><h3>Couldn't load this call</h3><p>Check your connection, then <button class="link" data-retry="1">try again</button>.</p></div>`);
+    return shell("calls", `<a class="back" href="#/calls">${I.back}${webOnly() ? "Enquiries" : "Calls"}</a><div class="card empty" role="alert"><h3>Couldn't load this ${webOnly() ? "enquiry" : "call"}</h3><p>Check your connection, then <button class="link" data-retry="1">try again</button>.</p></div>`);
   }
   if (!c) {
-    return shell("calls", `<a class="back" href="#/calls">${I.back}Calls</a><div class="card empty"><h3>Call not found</h3><p>It may belong to a different business, or the link is out of date.</p></div>`);
+    return shell("calls", `<a class="back" href="#/calls">${I.back}${webOnly() ? "Enquiries" : "Calls"}</a><div class="card empty"><h3>${webOnly() ? "Enquiry" : "Call"} not found</h3><p>It may belong to a different business, or the link is out of date.</p></div>`);
   }
   if (c.client_id !== state.clientId && state.clients.some((x) => x.id === c.client_id)) {
     state.clientId = c.client_id; store.set("foner.client", c.client_id);
@@ -695,9 +717,9 @@ async function viewCallDetail(id) {
   }).join("");
 
   const detail = `
-    <div class="back-row"><a class="back" href="#/calls">${I.back}Calls</a>
+    <div class="back-row"><a class="back" href="#/calls">${I.back}${webOnly() ? "Enquiries" : "Calls"}</a>
       ${c.kind !== "silent" ? `<button class="btn ghost small" data-unread="${c.id}">Mark as unread</button>` : ""}</div>
-    ${c.hidden_reason ? `<div class="err-box" style="margin-bottom:12px">Hidden as ${c.hidden_reason === "spam" ? "spam" : "a test call"}. It doesn't appear in your lists or figures.</div>` : ""}
+    ${c.hidden_reason ? `<div class="err-box" style="margin-bottom:12px">Hidden as ${c.hidden_reason === "spam" ? "spam" : webOnly() ? "a test" : "a test call"}. It doesn't appear in your lists or figures.</div>` : ""}
     <div class="detail-head">
       <div><span class="chip k-${c.kind}">${kindLabel(c)}</span></div>
       <h1>${esc(displayName(c))}</h1>
@@ -710,8 +732,8 @@ async function viewCallDetail(id) {
       ${c.caller_email ? `<a class="btn" href="mailto:${esc(c.caller_email)}">${I.mail}Email</a>` : ""}
       ${num ? `<button class="btn" data-copy="${esc(num)}">${I.copy}Copy number</button>` : ""}
     </div>
-    ${jobPanelForCall(c)}
-    ${c.kind !== "silent" ? `<section class="section"><div class="section-head"><h2>Details</h2><button class="btn ghost small" data-edit-call="${c.id}">${facts.length ? "Edit" : "Add details"}</button></div>
+    ${webOnly() ? "" : jobPanelForCall(c)}
+    ${c.kind !== "silent" ? `<section class="section"><div class="section-head"><h2>Details</h2>${webOnly() ? "" : `<button class="btn ghost small" data-edit-call="${c.id}">${facts.length ? "Edit" : "Add details"}</button>`}</div>
       ${facts.length ? `<dl class="card facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<div class="card panel-pad"><p class="muted small">No details were taken on this call.</p></div>`}
       ${c.details_edited_at ? `<p class="muted small" style="margin-top:8px">Corrected by you ${ago(c.details_edited_at)}.${originalHeard(c)}</p>` : ""}</section>` : ""}
     ${c.summary ? `<section class="section"><div class="section-head"><h2>${isWeb(c) ? "Their message" : "What happened"}</h2></div><div class="card summary">${esc(c.summary)}</div></section>` : ""}
@@ -736,8 +758,8 @@ async function viewCallDetail(id) {
     <section class="section tidy">
       ${c.hidden_reason
         ? `<p class="small">This ${isWeb(c) ? "form" : "call"} is hidden as ${c.hidden_reason === "spam" ? "spam" : "a test"}. <button class="link" data-hide="" data-call="${c.id}">Restore it</button></p>`
-        : `<p class="small muted">Not a real enquiry? <button class="link" data-hide="spam" data-call="${c.id}">Mark as spam</button> or <button class="link" data-hide="test" data-call="${c.id}">mark as a test call</button>. It's hidden from your lists and figures, and you can restore it.</p>`}
-      ${state.isAdmin ? `<p class="small"><button class="link danger" data-del-call="${c.id}">Delete this call permanently</button> <span class="muted">(admin only)</span></p>` : ""}
+        : `<p class="small muted">Not a real enquiry? <button class="link" data-hide="spam" data-call="${c.id}">Mark as spam</button> or <button class="link" data-hide="test" data-call="${c.id}">mark as a test${webOnly() ? "" : " call"}</button>. It's hidden from your lists and figures, and you can restore it.</p>`}
+      ${state.isAdmin ? `<p class="small"><button class="link danger" data-del-call="${c.id}">Delete this ${webOnly() ? "enquiry" : "call"} permanently</button> <span class="muted">(admin only)</span></p>` : ""}
     </section>
     <div class="donebar">
       ${isNew
@@ -962,7 +984,7 @@ function viewAccount() {
     <section class="section">
       <div class="section-head"><h2>Help</h2></div>
       <div class="card panel-pad stack">
-        <p>Questions about your receptionist or your account? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> and Jake will get back to you.</p>
+        <p>Questions about your ${webOnly() ? "website" : "receptionist"} or your account? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> and Jake will get back to you.</p>
         <div><button class="btn" id="signout">Sign out</button></div>
       </div>
     </section>`);
@@ -1856,7 +1878,7 @@ async function viewWebsite() {
     <section class="section"><div class="section-head"><h2>Where visitors came from</h2></div>${list(d.channels, "visitors", (n) => esc(webChannel(n)))}</section>
     <section class="section"><div class="section-head"><h2>Most viewed pages</h2></div>${list(d.pages, "page views", (p) => esc(pageName(p)))}</section>
     <section class="section"><div class="section-head"><h2>Phone or computer</h2></div>${list(d.devices, "visitors", (n) => esc(cap(n)))}</section>
-    <section class="section"><div class="section-head"><h2>Website forms</h2><a href="#/calls" data-filter-go="website">See them all</a></div>
+    <section class="section"><div class="section-head"><h2>Website forms</h2><a href="#/calls" data-filter-go="${webOnly() ? "all" : "website"}">See them all</a></div>
       ${forms.length ? `<div class="card">${forms.slice(0, 5).map((f) => `<div class="web-row"><span><strong>${esc(f.name || "Someone")}</strong> <span class="muted small">${esc(f.services || "")}</span></span><span class="muted small">${ago(f.created_at)}</span></div>`).join("")}</div>`
         : `<div class="card panel-pad"><p class="muted small">No forms sent in this period.</p></div>`}
     </section>
@@ -1928,7 +1950,9 @@ function viewMoney() {
 }
 
 function viewSettings() {
-  const links = [
+  const links = webOnly() ? [
+    ["#/account", I.gear, "Account", `${client()?.push_enabled ? "Notifications, password" : "Password"}, home screen and help`],
+  ] : [
     ["#/agent", I.agent, "Receptionist", "Opening line, voice, what it knows and change requests"],
     ["#/billing", I.money, "Plan and billing", "Your plan, payments and invoices"],
     ["#/account", I.gear, "Account", "Notifications, password, home screen and help"],
@@ -2399,17 +2423,17 @@ async function crmClick(t, e) {
     if (error) { toast(`Couldn't update: ${esc(error.message)}`); return true; }
     if (call) Object.assign(call, patch);
     if (reason) {
-      toast(`Hidden as ${reason === "spam" ? "spam" : "a test call"}. <button class="link" style="color:inherit" data-hide="" data-call="${d.call}">Undo</button>`, 6000);
+      toast(`Hidden as ${reason === "spam" ? "spam" : webOnly() ? "a test" : "a test call"}. <button class="link" style="color:inherit" data-hide="" data-call="${d.call}">Undo</button>`, 6000);
       location.hash = "#/calls";
-    } else { toast("Call restored."); route(); }
+    } else { toast(webOnly() ? "Enquiry restored." : "Call restored."); route(); }
     return true;
   }
   if (d.delCall) {
-    if (!confirm("Delete this call permanently? Its notes go too. This can't be undone.")) return true;
+    if (!confirm(`Delete this ${webOnly() ? "enquiry" : "call"} permanently? Its notes go too. This can't be undone.`)) return true;
     const { error } = await sb.from("calls").delete().eq("id", d.delCall);
     if (error) { toast(`Couldn't delete: ${esc(error.message)}`); return true; }
     state.calls = state.calls.filter((c) => c.id !== d.delCall);
-    toast("Call deleted.");
+    toast(webOnly() ? "Enquiry deleted." : "Call deleted.");
     location.hash = "#/calls";
     return true;
   }
@@ -2451,6 +2475,7 @@ async function route() {
   if (!state.session) { app.innerHTML = viewLogin(); return; }
   if (!state.clients.length) { app.innerHTML = viewNoBusiness(); return; }
   const [, page, id, action] = hash.split("/");
+  if (webOnly() && ["jobs", "customers", "calendar", "money", "agent", "billing"].includes(page)) { location.replace("#/"); return; }
   let html;
   try {
     await Promise.all([loadCalls(), loadCRM()]);
@@ -2475,7 +2500,7 @@ async function route() {
     else html = viewHome();
   } catch (e) {
     console.error(e);
-    html = shell("home", `<div class="err-box" role="alert">Couldn't load your calls. Check your connection, then <button class="link" onclick="location.reload()">reload</button>.</div>`);
+    html = shell("home", `<div class="err-box" role="alert">Couldn't load your ${webOnly() ? "enquiries" : "calls"}. Check your connection, then <button class="link" onclick="location.reload()">reload</button>.</div>`);
   }
   if (my !== routing || !html) return;
   const keepScroll = desktop.matches ? window.scrollY : document.getElementById("main")?.scrollTop || 0;

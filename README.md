@@ -49,6 +49,10 @@ The first time a customer opens the portal, foner admins' phones get a notificat
 4. In the portal, Admin → **Import past calls** with that business selected.
 5. Send them the link and temporary password; they can change it under Account.
 
+### Website only, no receptionist
+
+Set `details` to `{"website_only": true}` and leave `agent_id` empty. They get Home, Enquiries (website forms), Website (visitor numbers) and Settings; everything about calls, jobs, billing and the receptionist is hidden. Keep `push_enabled` off: the 6pm price and 8am chase reminders need the Jobs screens. Link their site by setting `web_sites.client_id`; skip step 4.
+
 ## Look
 
 `styles.css` holds the layout and colours. `glass.css` loads after it and adds the Liquid Glass look; removing its line from `index.html` puts the plain look back.
