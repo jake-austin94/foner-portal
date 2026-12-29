@@ -587,6 +587,7 @@ function viewHome() {
     <div class="page lift">
       ${tickets}
       <div id="web-home"></div>
+      <section class="section" id="wx-card" aria-labelledby="wx-h"></section>
     </div>`, { bare: true });
   }
 
@@ -1869,12 +1870,12 @@ const wxSay = (d) => `${WX_WORD[d.sky]}, ${d.temp} degrees, ${d.rain >= 0.2 ? `$
 const wxSlot = (k, small = false) => `<span class="wx" data-wx="${k}" ${small ? "data-small" : ""}></span>`;
 
 // The forecast's licence needs this credit. It can sit on a page of its own, as long as that's easy to find.
-const wxCredit = () => (webOnly() ? "" : `<section class="section"><div class="section-head"><h2>Credits</h2></div>
-      <div class="card panel-pad"><p class="small">Weather is based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></div></section>`);
+const wxCredit = () => `<section class="section"><div class="section-head"><h2>Credits</h2></div>
+      <div class="card panel-pad"><p class="small">Weather is based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></div></section>`;
 
 function weatherCard() {
   const head = (extra = "") => `<div class="section-head"><h2 id="wx-h">Weather</h2>${extra}</div>`;
-  if (!wx.spot) return `${head()}<div class="card panel-pad stack"><p class="small">See the next 7 days where you work, next to your bookings.</p>
+  if (!wx.spot) return `${head()}<div class="card panel-pad stack"><p class="small">See the next 7 days where you work${webOnly() ? "" : ", next to your bookings"}.</p>
       <div class="ns-acts"><button class="btn primary" data-wx-here>${I.map}Use my location</button><button class="btn" data-wx-type>Type a town or postcode</button></div></div>`;
   const change = `<button class="link small" data-wx-type aria-label="Change weather location from ${esc(wx.spot.name || "your area")}">${esc(wx.spot.name || "Your area")}, change</button>`;
   const days = wxDays();
@@ -2688,7 +2689,7 @@ async function route() {
   if (page === "billing") renderBillingCard();
   if (page === "payments" && invoicing()) renderCardStatus();
   if (!page) renderWebHome();
-  if (page === "calendar") showWeather();
+  if (page === "calendar" || (!page && webOnly())) showWeather();
   if (CUST_VIEWS.includes(page)) store.set("foner.custview", page);
   // A "needs a price" notification opens straight on the Add price sheet
   if (page === "jobs" && id && action === "price") {
