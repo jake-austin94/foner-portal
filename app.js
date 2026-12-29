@@ -25,6 +25,9 @@ const state = {
   events: [],
   docs: [], // quotes and invoices, only for businesses with invoicing_enabled
   docPays: [],
+  workers: [], // only for businesses with team_enabled
+  calWho: "all", // calendar: "all", "me" or a worker's id
+  worker: null, // set when the person signed in is a worker, not an owner: { name, business }
   crmFor: null,
   channel: null,
   filter: "todo",
@@ -305,6 +308,8 @@ async function loadCRM(force = false) {
   state.events = ev.data || [];
   if (invoicing()) await loadDocs();
   else { state.docs = []; state.docPays = []; }
+  if (teamOn()) await loadWorkers();
+  else state.workers = [];
   state.crmFor = state.clientId;
 }
 
@@ -318,6 +323,14 @@ async function loadDocs() {
   if (d.error || p.error) throw d.error || p.error;
   state.docs = d.data || [];
   state.docPays = p.data || [];
+}
+
+// Workers with their own login. The browser only reads these; the `team` function does every change.
+const teamOn = () => client()?.team_enabled === true && !webOnly();
+async function loadWorkers() {
+  const { data, error } = await sb.from("workers").select("id,client_id,name,email,active,joined_at,invite_expires_at,created_at").eq("client_id", state.clientId).order("created_at");
+  if (error) throw error;
+  state.workers = data || [];
 }
 
 // Small write helpers that keep the local copy in step
@@ -444,7 +457,7 @@ async function setHandled(id, handled) {
 // ---------- layout ----------
 // Bottom tabs and side rail: Home, Customers (calls, jobs, customers), Calendar, Settings.
 const CUST_VIEWS = ["calls", "jobs", "customers"];
-const SETTINGS_PAGES = ["settings", "agent", "payments", "billing", "account", "admin", "qa", "ads", "more"];
+const SETTINGS_PAGES = ["settings", "agent", "payments", "team", "billing", "account", "admin", "qa", "ads", "more"];
 // ProClean Direct (Chris) demo account: has its own tab, for foner admins only.
 const PROCLEAN_ID = "a1674334-c887-4cb5-97ae-57742a72c0e6";
 const lastCustView = () => (CUST_VIEWS.includes(store.get("foner.custview")) ? store.get("foner.custview") : "calls");
@@ -1534,6 +1547,7 @@ function eventCard(e, { showDay = false } = {}) {
         <span class="name">${esc(who)}</span>
         ${sub ? `<span class="what">${esc(sub)}</span>` : ""}
       </button>
+      ${workerLine(e)}
       <div class="ev-acts">
         ${phone ? `<a class="btn small" href="tel:${digits(phone)}">${I.phone}Call</a>` : ""}
         ${e.address ? `<a class="btn small" href="${mapLink(e.address)}" target="_blank" rel="noopener">${I.map}Directions</a>` : ""}
@@ -1749,12 +1763,26 @@ function calendarFeed() {
   const https = `${SUPABASE_URL}/functions/v1/calendar?token=${tok}`;
   return { https, webcal: https.replace(/^https:/, "webcal:") };
 }
+// The week across the top of the diary, shared by the owner's calendar and a worker's diary
+const weekStrip = (days, byDay) => days.map((k) => {
+  const n = (byDay[k] || []).filter((e) => !e.done).length;
+  const d = new Date(`${k}T12:00:00Z`);
+  return `<a class="wday ${k === todayKey() ? "today" : ""}" href="#d-${k}" data-scroll="d-${k}">
+      <span class="wd">${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "narrow" }).format(d)}</span>
+      <span class="wn">${d.getUTCDate()}</span><span class="wdot ${n ? "on" : ""}" aria-hidden="true"></span></a>`;
+}).join("");
+const weekBar = (strip) => `<div class="weekbar">
+      <button class="btn icon small" data-cal="-7" aria-label="Previous week">${I.back}</button>
+      <div class="wstrip">${strip}</div>
+      <button class="btn icon small" data-cal="7" aria-label="Next week">${I.next}</button>
+    </div>
+    ${state.calStart !== mondayOf(todayKey()) ? `<p style="margin:-4px 0 10px"><button class="link" data-cal="today">Back to this week</button></p>` : ""}`;
 function viewCalendar() {
   const tk = todayKey();
   if (!state.calStart) state.calStart = mondayOf(tk);
   const feed = calendarFeed();
   const byDay = {};
-  for (const e of state.events) for (const d of eventDays(e)) (byDay[d] ||= []).push(e);
+  for (const e of state.events.filter(whoShown)) for (const d of eventDays(e)) (byDay[d] ||= []).push(e);
   const sortDay = (a, b) => (a.all_day === b.all_day ? a.starts_at.localeCompare(b.starts_at) : a.all_day ? -1 : 1);
 
   const feedCard = feed ? `<section class="section"><div class="card panel-pad stack">
@@ -1776,13 +1804,14 @@ function viewCalendar() {
       const out = k.slice(0, 7) !== first.slice(0, 7);
       cells += `<div class="mcell ${out ? "out" : ""} ${k === tk ? "today" : ""}">
         <button class="mday" data-new-event="1" data-day="${k}" aria-label="Add booking on ${prettyDay(k, true)}">${Number(k.slice(8))}</button>
-        ${evs.slice(0, 3).map((e) => `<button class="mev ek-${e.kind} ${e.done ? "is-done" : ""}" data-ev-edit="${e.id}">${e.all_day ? "" : `<b>${eventTime(e)}</b> `}${esc(custName(customerById(e.customer_id)) !== "Unnamed customer" ? custName(customerById(e.customer_id)) : e.title || EVENT_KIND[e.kind])}</button>`).join("")}
+        ${evs.slice(0, 3).map((e) => `<button class="mev ek-${e.kind} ${e.done ? "is-done" : ""}" data-ev-edit="${e.id}">${e.all_day ? "" : `<b>${eventTime(e)}</b> `}${workerById(e.worker_id) ? `${esc(firstName(workerById(e.worker_id).name))}: ` : ""}${esc(custName(customerById(e.customer_id)) !== "Unnamed customer" ? custName(customerById(e.customer_id)) : e.title || EVENT_KIND[e.kind])}</button>`).join("")}
         ${evs.length > 3 ? `<span class="more">+${evs.length - 3} more</span>` : ""}
       </div>`;
     }
     return shell("calendar", `
       <div class="page-head"><h1>${monthName}</h1>
         <div class="cal-nav"><button class="btn small" data-cal="-month" aria-label="Previous month">${I.back}</button><button class="btn small" data-cal="today">Today</button><button class="btn small" data-cal="+month" aria-label="Next month">${I.next}</button><button class="btn primary small" data-new-event="1">${I.plus}Add</button></div></div>
+      ${whoFilter()}
       <div class="legend"><span class="chip ek-quote_visit">Quote visit</span><span class="chip ek-job">Job</span><span class="chip ek-callback">Call back</span></div>
       <div class="mgrid">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<div class="mhead">${d}</div>`).join("")}${cells}</div>
       ${feedCard}`);
@@ -1791,13 +1820,7 @@ function viewCalendar() {
   // Phone: a week at a time
   const days = Array.from({ length: 7 }, (_, i) => addDays(state.calStart, i));
   const monthName = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" }).format(new Date(`${days[3]}T12:00:00Z`));
-  const strip = days.map((k) => {
-    const n = (byDay[k] || []).filter((e) => !e.done).length;
-    const d = new Date(`${k}T12:00:00Z`);
-    return `<a class="wday ${k === tk ? "today" : ""}" href="#d-${k}" data-scroll="d-${k}">
-      <span class="wd">${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "narrow" }).format(d)}</span>
-      <span class="wn">${d.getUTCDate()}</span><span class="wdot ${n ? "on" : ""}" aria-hidden="true"></span></a>`;
-  }).join("");
+  const strip = weekStrip(days, byDay);
   const agenda = days.map((k) => {
     const evs = (byDay[k] || []).sort(sortDay);
     return `<div class="aday" id="d-${k}">
@@ -1807,12 +1830,8 @@ function viewCalendar() {
   }).join("");
   return shell("calendar", `
     <div class="page-head"><h1>${monthName}</h1><button class="btn primary small" data-new-event="1">${I.plus}Add</button></div>
-    <div class="weekbar">
-      <button class="btn icon small" data-cal="-7" aria-label="Previous week">${I.back}</button>
-      <div class="wstrip">${strip}</div>
-      <button class="btn icon small" data-cal="7" aria-label="Next week">${I.next}</button>
-    </div>
-    ${state.calStart !== mondayOf(tk) ? `<p style="margin:-4px 0 10px"><button class="link" data-cal="today">Back to this week</button></p>` : ""}
+    ${whoFilter()}
+    ${weekBar(strip)}
     <div class="agenda">${agenda}</div>
     ${feedCard}`);
 }
@@ -1974,6 +1993,7 @@ function viewSettings() {
   ] : [
     ["#/agent", I.agent, "Receptionist", "Opening line, voice, what it knows and change requests"],
     ...(invoicing() ? [["#/payments", I.money, "Getting paid", "Who owes you, card payments and bank details"]] : []),
+    ...(teamOn() ? [["#/team", I.account, "Workers", "Give people their own login and diary"]] : []),
     ["#/billing", I.money, "Plan and billing", "Your plan, payments and invoices"],
     ["#/account", I.gear, "Account", "Notifications, password, home screen and help"],
   ];
@@ -2017,12 +2037,12 @@ function stepSheet(step, job) {
     return openSheet({
       title: "Book quote visit", intro: `${esc(custName(cu))}${addr ? `, ${esc(addr)}` : ""}`,
       body: `<div class="two">${fld("Date", `<input class="input" type="date" name="d" required value="${addDays(tk, 1)}">`)}${fld("Time", `<input class="input" type="time" name="t" required value="17:00">`)}</div>
-        ${fld("How long", `<select class="input" name="len">${opt(30, "30 minutes", true)}${opt(60, "1 hour")}${opt(90, "1½ hours")}</select>`)}`,
+        ${fld("How long", `<select class="input" name="len">${opt(30, "30 minutes", true)}${opt(60, "1 hour")}${opt(90, "1½ hours")}</select>`)}${whoField()}`,
       submit: "Book visit",
       onSubmit: async (fd) => {
         const start = londonISO(fd.get("d"), fd.get("t"));
         const end = new Date(new Date(start).getTime() + Number(fd.get("len")) * 60000).toISOString();
-        if (!(await create("events", { kind: "quote_visit", job_id: job.id, customer_id: cu?.id, starts_at: start, ends_at: end, address: addr, title: job.service }))) return false;
+        if (!(await create("events", { kind: "quote_visit", job_id: job.id, customer_id: cu?.id, starts_at: start, ends_at: end, address: addr, title: job.service, ...whoRow(fd) }))) return false;
         await save("jobs", job.id, { stage: "visit_booked" });
         toast("Quote visit booked.");
         return after();
@@ -2035,13 +2055,13 @@ function stepSheet(step, job) {
       title: "Mark as won", intro: `${esc(custName(cu))} said yes.`,
       body: `${fld("Accepted amount (£)", `<input class="input" type="number" name="amt" inputmode="decimal" min="0" step="1" required value="${job.won_amount ?? job.quote_amount ?? ""}">`, "Change it if you agreed a different price.")}
         ${fld("Won on", `<input class="input" type="date" name="d" required value="${tk}">`)}
-        <div class="two">${fld("Job date", `<input class="input" type="date" name="jd">`, "Optional")}${fld("Days", `<input class="input" type="number" name="days" min="1" max="30" value="1">`)}</div>`,
+        <div class="two">${fld("Job date", `<input class="input" type="date" name="jd">`, "Optional")}${fld("Days", `<input class="input" type="number" name="days" min="1" max="30" value="1">`)}</div>${whoField()}`,
       submit: "Mark as won",
       onSubmit: async (fd) => {
         const amt = Number(fd.get("amt")), jd = fd.get("jd");
         if (!(await save("jobs", job.id, { stage: jd ? "booked" : "won", won_amount: amt, won_at: fd.get("d"), job_date: jd || null }))) return false;
         await closeOpenEvents(job.id, ["callback"]);
-        if (jd) await create("events", { kind: "job", job_id: job.id, customer_id: cu?.id, all_day: true, starts_at: noonISO(jd), ends_at: noonISO(addDays(jd, Math.max(1, Number(fd.get("days")) || 1))), address: addr, title: job.service });
+        if (jd) await create("events", { kind: "job", job_id: job.id, customer_id: cu?.id, all_day: true, starts_at: noonISO(jd), ends_at: noonISO(addDays(jd, Math.max(1, Number(fd.get("days")) || 1))), address: addr, title: job.service, ...whoRow(fd) });
         toast(`Won: ${gbp(amt)}.`);
         return after();
       },
@@ -2050,12 +2070,12 @@ function stepSheet(step, job) {
   if (step === "book") {
     return openSheet({
       title: "Book the job", intro: esc(custName(cu)),
-      body: `<div class="two">${fld("Start date", `<input class="input" type="date" name="jd" required value="${job.job_date || addDays(tk, 7)}">`)}${fld("Days", `<input class="input" type="number" name="days" min="1" max="30" value="1">`)}</div>`,
+      body: `<div class="two">${fld("Start date", `<input class="input" type="date" name="jd" required value="${job.job_date || addDays(tk, 7)}">`)}${fld("Days", `<input class="input" type="number" name="days" min="1" max="30" value="1">`)}</div>${whoField()}`,
       submit: "Book job",
       onSubmit: async (fd) => {
         const jd = fd.get("jd");
         if (!(await save("jobs", job.id, { stage: "booked", job_date: jd, won_at: job.won_at || tk }))) return false;
-        await create("events", { kind: "job", job_id: job.id, customer_id: cu?.id, all_day: true, starts_at: noonISO(jd), ends_at: noonISO(addDays(jd, Math.max(1, Number(fd.get("days")) || 1))), address: addr, title: job.service });
+        await create("events", { kind: "job", job_id: job.id, customer_id: cu?.id, all_day: true, starts_at: noonISO(jd), ends_at: noonISO(addDays(jd, Math.max(1, Number(fd.get("days")) || 1))), address: addr, title: job.service, ...whoRow(fd) });
         toast("Job booked.");
         return after();
       },
@@ -2258,6 +2278,7 @@ function eventSheet(ev, { jobId = null, day = null } = {}) {
       <div class="two">${fld("Date", `<input class="input" type="date" name="d" required value="${startKey}">`)}${fld("Time", `<input class="input" type="time" name="t" value="${startTime}" ${allDay ? "disabled" : ""}>`)}</div>
       <label class="check"><input type="checkbox" name="allday" data-allday ${allDay ? "checked" : ""}> All day</label>
       <div class="two">${fld("Length (minutes)", `<input class="input" type="number" min="15" step="15" name="len" value="${lenMin}">`)}${fld("Days", `<input class="input" type="number" min="1" max="30" name="days" value="${days}">`, "All-day only")}</div>
+      ${whoField(ev?.worker_id)}
       ${fld("Title", `<input class="input" name="title" value="${esc(ev?.title || job?.service || "")}" placeholder="Optional">`)}
       ${fld("Address", `<input class="input" name="address" value="${esc(ev?.address || job?.address || customerById(cuId)?.address || "")}">`)}
       ${fld("Notes", `<textarea name="notes" style="min-height:64px">${esc(ev?.notes || "")}</textarea>`)}
@@ -2276,6 +2297,7 @@ function eventSheet(ev, { jobId = null, day = null } = {}) {
         kind: fd.get("kind"), customer_id: cust, job_id: link, all_day: ad, starts_at: start, ends_at: end,
         title: String(fd.get("title") || "").trim() || null, address: String(fd.get("address") || "").trim() || null,
         notes: String(fd.get("notes") || "").trim() || null,
+        ...whoRow(fd),
       };
       const ok = ev ? await save("events", ev.id, row) : await create("events", row);
       if (!ok) return false;
@@ -2491,7 +2513,9 @@ async function route() {
   if (route.lastHash !== hash) document.querySelectorAll(".scrim").forEach((s) => s.remove());
   if (!hash.startsWith("#/")) return; // auth redirect fragments are handled by supabase-js
   if (state.recovery) { app.innerHTML = viewSetPassword(); return; }
+  if (hash.startsWith("#/join/")) { await renderJoin(hash.split("/")[2], my); return; }
   if (state.noSignal) { app.innerHTML = viewNoSignal(); return; }
+  if (state.session && state.worker) { await routeWorker(hash, my); return; }
   if (!state.session) { app.innerHTML = viewLogin(); return; }
   if (!state.clients.length) { app.innerHTML = viewNoBusiness(); return; }
   const [, page, id, action] = hash.split("/");
@@ -2511,6 +2535,7 @@ async function route() {
     else if (page === "settings") html = viewSettings();
     else if (page === "more") { history.replaceState(null, "", "#/settings"); html = viewSettings(); }
     else if (page === "payments" && invoicing()) { await loadDocs(); html = await viewPayments(); }
+    else if (page === "team" && teamOn()) { await loadWorkers(); html = viewTeam(); }
     else if (page === "billing") html = viewBilling();
     else if (page === "agent") { await loadRequests(); html = viewAgent(); }
     else if (page === "account") html = viewAccount();
@@ -2681,6 +2706,166 @@ async function docClick(t) {
     return true;
   }
   return false;
+}
+
+// ---------- workers: the owner's side ----------
+const teamFn = (action, body = {}) => billingFn("team", { action, client_id: state.clientId, ...body });
+const workerById = (id) => (id && state.workers.find((w) => w.id === id)) || null;
+const activeWorkers = () => state.workers.filter((w) => w.active);
+const whoShown = (e) => !activeWorkers().length || state.calWho === "all" || (state.calWho === "me" ? !e.worker_id : !workerById(state.calWho)?.active || e.worker_id === state.calWho);
+function whoFilter() {
+  if (!activeWorkers().length) return "";
+  if (state.calWho !== "me" && !workerById(state.calWho)?.active) state.calWho = "all";
+  return `<div class="filters who" role="group" aria-label="Whose bookings">${[["all", "Everyone"], ["me", "Me"], ...activeWorkers().map((w) => [w.id, firstName(w.name)])]
+    .map(([k, l]) => `<button data-who="${k}" aria-pressed="${k === state.calWho}">${esc(l)}</button>`).join("")}</div>`;
+}
+function whoField(sel = null) {
+  const list = state.workers.filter((w) => w.active || w.id === sel);
+  if (!list.length) return "";
+  return fld("Who's doing it", `<select class="input" name="who"><option value="">Me</option>${list.map((w) => opt(w.id, w.name, w.id === sel)).join("")}</select>`,
+    "A worker sees the title, notes, address and the customer's name and number, but no prices. Call-backs stay with you.");
+}
+const whoRow = (fd) => (fd.has("who") ? { worker_id: fd.get("who") || null } : {});
+function workerLine(e) {
+  const w = workerById(e.worker_id);
+  if (!w) return "";
+  return `<p class="ev-worker">${I.account}<span>${esc(w.name)}${e.worker_note ? `: “${esc(e.worker_note)}”` : ""}</span></p>`;
+}
+function viewTeam() {
+  const row = (w) => {
+    const ran = !w.joined_at && new Date(w.invite_expires_at) < new Date();
+    return `<div class="setting"><div class="row"><div><strong>${esc(w.name)}</strong><p class="muted small">${esc(w.email)}</p></div>
+        <span class="chip ${w.joined_at ? "st-won" : "st-new"}">${w.joined_at ? "Can sign in" : ran ? "Invite ran out" : "Invited"}</span></div>
+      <div class="jp-acts"><button class="btn small" data-team-resend="${w.id}">${w.joined_at ? "Send a new password link" : "Send invite again"}</button><button class="btn small ghost" data-team-remove="${w.id}">Remove</button></div></div>`;
+  };
+  return shell("team", `<div class="page-head"><h1>Workers</h1><button class="btn primary small" data-team-add>${I.plus}Add</button></div>
+    <p class="muted" style="margin-bottom:14px">Each worker gets their own login and sees only the bookings you give them. They never see prices, calls or your other customers.</p>
+    <div class="card">${activeWorkers().map(row).join("") || '<div class="empty"><h3>No workers yet</h3><p>Add someone, then choose them under “Who\'s doing it” on any booking.</p></div>'}</div>`);
+}
+async function teamClick(t) {
+  const d = t.dataset;
+  if (d.who) { state.calWho = d.who; route(); return true; }
+  if ("teamAdd" in d) {
+    openSheet({
+      title: "Add a worker", intro: "We'll email them a link to choose a password.",
+      body: `${fld("Name", `<input class="input" name="name" maxlength="60" autocomplete="off" required>`)}${fld("Their email", `<input class="input" type="email" name="email" autocomplete="off" required>`)}`,
+      submit: "Send invite",
+      onSubmit: async (fd) => {
+        try { await teamFn("add", { name: fd.get("name"), email: fd.get("email") }); toast("Invite sent."); } catch (e) { toast(esc(e.message), 6000); return false; }
+        route();
+      },
+    });
+    return true;
+  }
+  if (d.teamResend || d.teamRemove) {
+    const w = workerById(d.teamResend || d.teamRemove);
+    if (!w) return true;
+    if (d.teamRemove && !confirm(`Remove ${w.name}? They won't be able to sign in, and their unfinished bookings come back to you.`)) return true;
+    t.disabled = true;
+    try {
+      await teamFn(d.teamRemove ? "remove" : "resend", { worker_id: w.id });
+      toast(d.teamRemove ? `${esc(w.name)} removed.` : `Email sent to ${esc(w.email)}.`);
+      if (d.teamRemove) await loadCRM(true);
+    } catch (e) { toast(esc(e.message), 6000); }
+    route();
+    return true;
+  }
+  if (d.wDone) {
+    t.disabled = true;
+    const { error } = await sb.rpc("worker_update", { p_event: d.wDone, p_done: d.on !== "1" });
+    if (error) toast(esc(error.message));
+    route();
+    return true;
+  }
+  if (d.wNote) {
+    const ev = state.events.find((e) => e.id === d.wNote);
+    if (!ev) return true;
+    openSheet({
+      title: "Note for the office", intro: "Only the business sees this, not the customer.",
+      body: `<label class="sr-only" for="wn">Note</label><textarea id="wn" name="note" maxlength="1000" rows="4">${esc(ev.worker_note || "")}</textarea>`,
+      submit: "Save note",
+      onSubmit: async (fd) => {
+        const { error } = await sb.rpc("worker_update", { p_event: ev.id, p_note: String(fd.get("note")) });
+        if (error) { toast(esc(error.message), 6000); return false; }
+        toast("Note saved."); route();
+      },
+    });
+    return true;
+  }
+  return false;
+}
+
+// ---------- workers: what a worker sees ----------
+// They have no access to any table. worker_diary() returns only their own bookings, without prices.
+async function renderJoin(token, my) {
+  const frame = (inner) => `<div class="login"><div class="login-inner"><img src="icons/logo-dark.png" alt="foner" width="155" height="40">${inner}</div></div>`;
+  let html;
+  try {
+    const inv = await billingFn("team", { action: "invite", token });
+    html = frame(`<div><h1>Choose a password</h1><p style="margin-top:8px">You'll use it with ${esc(inv.email)} to see your jobs for ${esc(inv.business)}.</p></div>
+      <form id="join-form" data-token="${esc(token)}"><input type="email" autocomplete="username" value="${esc(inv.email)}" hidden>
+      <label>New password<input class="input" type="password" name="pw" minlength="8" maxlength="72" autocomplete="new-password" required></label>
+      <button class="btn primary" type="submit">Save and see my jobs</button></form>`);
+  } catch (e) { html = frame(`<div role="alert"><h1>Can't open this invite</h1><p style="margin-top:8px">${esc(e.message)}</p></div><a class="btn primary" href="#/">Go to sign in</a>`); }
+  if (my === routing) app.innerHTML = html;
+}
+function workerShell(active, inner) {
+  const link = (k, href, label, icon) => `<a href="${href}" ${k === active ? 'aria-current="page"' : ""}>${icon}<span>${label}</span></a>`;
+  const links = link("diary", "#/", "My jobs", I.calendar) + link("account", "#/account", "Account", I.gear);
+  return `<div class="shell"><header class="topbar">
+    <a href="#/" aria-label="foner home"><img class="logo logo-light" src="icons/logo-light.png" alt="foner" width="93" height="24"><img class="logo logo-dark" src="icons/logo-dark.png" alt="foner" width="93" height="24"></a>
+    <span class="biz">${esc(state.worker.business)}</span></header>
+    <nav class="rail" aria-label="Main">${links}</nav><main id="main"><div class="page">${inner}</div></main><nav class="tabs two-tabs" aria-label="Main">${links}</nav></div>`;
+}
+function workerCard(e) {
+  const what = e.title || cap(e.service) || EVENT_KIND[e.kind];
+  return `<article class="card evcard ev-${e.kind} ${e.done ? "is-done" : ""}">
+    <div class="ev-time"><span>${eventTime(e)}</span></div>
+    <div class="ev-body">
+      <div class="ev-open"><span class="chip ek-${e.kind}">${EVENT_KIND[e.kind]}</span><span class="name">${esc(e.customer || what)}</span>
+        ${e.customer ? `<span class="what wrap">${esc(what)}</span>` : ""}${e.address ? `<span class="what wrap">${esc(e.address)}</span>` : ""}</div>
+      ${e.notes ? `<p class="ev-notes">${esc(e.notes)}</p>` : ""}
+      ${e.worker_note ? `<p class="ev-worker"><span>Your note: “${esc(e.worker_note)}”</span></p>` : ""}
+      <div class="ev-acts">
+        ${e.phone ? `<a class="btn small" href="tel:${digits(e.phone)}">${I.phone}Call</a>` : ""}
+        ${e.address ? `<a class="btn small" href="${mapLink(e.address)}" target="_blank" rel="noopener">${I.map}Directions</a>` : ""}
+        <button class="btn small ghost" data-w-note="${e.id}">${e.worker_note ? "Edit note" : "Add note"}</button>
+        <button class="btn small ${e.done ? "done" : ""}" data-w-done="${e.id}" data-on="${e.done ? 1 : 0}" aria-pressed="${e.done}">${I.check}${e.done ? "Done" : "Mark done"}</button>
+      </div>
+    </div></article>`;
+}
+async function routeWorker(hash, my) {
+  let html;
+  if (hash.startsWith("#/account")) {
+    html = workerShell("account", `<h1 style="margin-bottom:14px">Account</h1>
+      <div class="card"><div class="setting"><span class="k">Signed in as</span><p class="v">${esc(state.worker.name)}, ${esc(state.email)}</p></div></div>
+      <section class="section"><div class="section-head"><h2>Change password</h2></div>
+        <form class="card panel-pad stack" id="pw-form"><label class="field" for="pw1">New password <span class="hint">At least 8 characters.</span></label>
+        <input id="pw1" class="input" type="password" name="pw" minlength="8" autocomplete="new-password" required><div><button class="btn" type="submit">Update password</button></div></form></section>
+      <section class="section"><button class="btn" id="signout">Sign out</button></section>`);
+  } else {
+    if (!state.calStart) state.calStart = mondayOf(todayKey());
+    const days = Array.from({ length: 7 }, (_, i) => addDays(state.calStart, i));
+    const { data, error } = await sb.rpc("worker_diary", { p_from: days[0], p_to: days[6] });
+    if (my !== routing) return;
+    if (error?.code === "42501") { // removed since they signed in
+      state.worker = null; state.events = []; app.innerHTML = viewNoBusiness(); return;
+    }
+    if (error) html = workerShell("diary", `<div class="err-box" role="alert">Couldn't load your jobs. Check your connection. <button class="link" data-retry="1">Try again</button></div>`);
+    else {
+      state.events = data;
+      const byDay = {};
+      for (const e of data) for (const d of eventDays(e)) (byDay[d] ||= []).push(e);
+      html = workerShell("diary", `<h1 style="margin-bottom:14px">${esc(firstName(state.worker.name))}'s jobs</h1>${weekBar(weekStrip(days, byDay))}
+        <div class="agenda">${days.map((k) => `<div class="aday" id="d-${k}"><div class="aday-head"><h3>${prettyDay(k)}</h3></div>
+          ${byDay[k] ? `<div class="list">${byDay[k].map(workerCard).join("")}</div>` : '<p class="free">Nothing booked</p>'}</div>`).join("")}</div>`);
+    }
+  }
+  if (my !== routing) return;
+  const main = document.getElementById("main"), same = route.lastHash === hash, y = desktop.matches ? window.scrollY : main?.scrollTop || 0;
+  app.innerHTML = html;
+  if (desktop.matches) window.scrollTo(0, same ? y : 0); else document.getElementById("main").scrollTop = same ? y : 0;
+  route.lastHash = hash;
 }
 
 // ---------- billing (Stripe) ----------
@@ -2909,6 +3094,7 @@ document.addEventListener("click", async (e) => {
   }
   if (await crmClick(t, e)) return;
   if (await docClick(t)) return;
+  if (await teamClick(t)) return;
   if (state.isAdmin && (await adsClick(t))) return;
   if (state.isAdmin && (await qaClick(t))) return;
   if (await billingClick(t)) return;
@@ -3034,6 +3220,18 @@ document.addEventListener("submit", async (e) => {
     f.reset();
     return;
   }
+  if (f.id === "join-form") {
+    e.preventDefault();
+    const btn = f.querySelector("button"); btn.disabled = true;
+    const password = String(new FormData(f).get("pw"));
+    try {
+      const { email } = await billingFn("team", { action: "join", token: f.dataset.token, password });
+      history.replaceState(null, "", "#/");
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) app.innerHTML = viewLogin("Your password is saved. Sign in with it now.");
+    } catch (err) { toast(esc(err.message), 6000); btn.disabled = false; }
+    return;
+  }
   if (f.id === "bank-form") {
     e.preventDefault();
     const btn = f.querySelector("button"); btn.disabled = true;
@@ -3104,6 +3302,7 @@ async function playAudio(id, btn) {
 window.addEventListener("hashchange", route);
 desktop.addEventListener("change", route);
 document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && state.worker) { route(); return; }
   if (document.visibilityState === "visible" && state.session && state.clientId) {
     sb.rpc("mark_opened").then(() => {}); await Promise.all([loadCalls(true), loadCRM(true)]); route(); }
 });
@@ -3172,7 +3371,7 @@ async function onSession(session) {
   state.email = session?.user?.email?.toLowerCase() || "";
   if (!session) {
     state.noSignal = false;
-    state.clients = []; state.calls = []; state.callsFor = null; state.requestsFor = null; state.isAdmin = false;
+    state.clients = []; state.calls = []; state.callsFor = null; state.requestsFor = null; state.isAdmin = false; state.worker = null;
     if (state.channel) { sb.removeChannel(state.channel); state.channel = null; }
     route();
     return;
@@ -3180,6 +3379,12 @@ async function onSession(session) {
   try {
     const [{ data: admin }] = await Promise.all([sb.rpc("am_i_admin"), loadClients()]);
     state.isAdmin = admin === true;
+    state.worker = null;
+    if (!state.clients.length) {
+      const { data, error } = await sb.rpc("worker_me");
+      if (error && error.code !== "PGRST202") throw error; // PGRST202: worker logins aren't in this database yet
+      state.worker = data || null;
+    }
   } catch (e) { console.error(e); showNoSignal(); return; }
   state.noSignal = false;
   subscribe();
