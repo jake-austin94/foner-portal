@@ -1018,7 +1018,8 @@ function viewAccount() {
         <p>Questions about your ${webOnly() ? "website" : "receptionist"} or your account? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> and Jake will get back to you.</p>
         <div><button class="btn" id="signout">Sign out</button></div>
       </div>
-    </section>`);
+    </section>
+    ${wxCredit()}`);
 }
 
 async function viewAdmin() {
@@ -1869,6 +1870,10 @@ const wxRain = (d) => (d.rain >= 0.2 ? `${d.rain < 1 ? "<1" : Math.round(d.rain)
 const wxSay = (d) => `${WX_WORD[d.sky]}, ${d.temp} degrees, ${d.rain >= 0.2 ? `${d.rain} millimetres of rain` : "dry"}, wind ${d.wind} miles an hour`;
 const wxSlot = (k, small = false) => `<span class="wx" data-wx="${k}" ${small ? "data-small" : ""}></span>`;
 
+// The forecast's licence needs this credit. It can sit on a page of its own, as long as that's easy to find.
+const wxCredit = () => (!weatherOn() ? "" : `<section class="section"><div class="section-head"><h2>Credits</h2></div>
+      <div class="card panel-pad"><p class="small">Weather is based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></div></section>`);
+
 function weatherCard() {
   const head = (extra = "") => `<div class="section-head"><h2 id="wx-h">Weather</h2>${extra}</div>`;
   if (!wx.spot) return `${head()}<div class="card panel-pad stack"><p class="small">See the next 7 days where you work, here and in your calendar.</p>
@@ -1883,7 +1888,7 @@ function weatherCard() {
       <span aria-hidden="true" class="wx-t">${d.temp}°</span><span aria-hidden="true" class="wx-r ${d.rain >= 0.2 ? "wet" : ""}">${wxRain(d)}</span>
       <span aria-hidden="true" class="wx-w ${d.wind >= WX_WINDY ? "windy" : ""}">${d.wind}mph</span></li>`;
   }).join("")}</ol>
-    <p class="muted wx-by">Highest temperature, rain and strongest wind, 6am to 7pm. Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).</p></div>`;
+    <p class="muted wx-by">Highest temperature, rain and strongest wind, 6am to 7pm.</p></div>`;
 }
 
 // Fills the weather into whatever screen is showing, without redrawing the rest of it
@@ -1899,7 +1904,7 @@ function paintWeather() {
   });
   const note = document.getElementById("wx-note");
   if (note) note.innerHTML = !wx.spot ? `<button class="link" data-wx-here>Show the weather for your area</button>`
-    : wxDays().length ? `Weather for ${esc(wx.spot.name || "your area")}. Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). <button class="link" data-wx-type>Change place</button>` : "";
+    : wxDays().length ? `Weather for ${esc(wx.spot.name || "your area")}. <button class="link" data-wx-type>Change place</button>` : "";
 }
 async function showWeather(force = false) {
   if (!weatherOn()) return;
@@ -2963,7 +2968,7 @@ async function routeWorker(hash, my) {
       <section class="section"><div class="section-head"><h2>Change password</h2></div>
         <form class="card panel-pad stack" id="pw-form"><label class="field" for="pw1">New password <span class="hint">At least 8 characters.</span></label>
         <input id="pw1" class="input" type="password" name="pw" minlength="8" autocomplete="new-password" required><div><button class="btn" type="submit">Update password</button></div></form></section>
-      <section class="section"><button class="btn" id="signout">Sign out</button></section>`);
+      <section class="section"><button class="btn" id="signout">Sign out</button></section>${wxCredit()}`);
   } else {
     if (!state.calStart) state.calStart = mondayOf(todayKey());
     const days = Array.from({ length: 7 }, (_, i) => addDays(state.calStart, i));
