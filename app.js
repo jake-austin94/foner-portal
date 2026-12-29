@@ -583,6 +583,7 @@ function viewHome() {
     </div></section>
     <div class="page lift">
       ${tickets}
+      <section class="section" id="wx-home" aria-labelledby="wx-h"></section>
       <div id="web-home"></div>
     </div>`, { bare: true });
   }
@@ -614,6 +615,7 @@ function viewHome() {
     </div></section>
     <div class="page lift">
       ${tickets}
+      <section class="section" id="wx-home" aria-labelledby="wx-h"></section>
       <div style="margin-top:26px">${todayHtml}</div>
       <section class="section" aria-labelledby="m-h">
         <div class="section-head"><h2 id="m-h">${allTime ? "All time" : "This month"}</h2><a href="#/money">More</a></div>
@@ -1803,7 +1805,7 @@ function viewCalendar() {
       const evs = (byDay[k] || []).sort(sortDay);
       const out = k.slice(0, 7) !== first.slice(0, 7);
       cells += `<div class="mcell ${out ? "out" : ""} ${k === tk ? "today" : ""}">
-        <button class="mday" data-new-event="1" data-day="${k}" aria-label="Add booking on ${prettyDay(k, true)}">${Number(k.slice(8))}</button>
+        <button class="mday" data-new-event="1" data-day="${k}" aria-label="Add booking on ${prettyDay(k, true)}">${Number(k.slice(8))}</button>${wxSlot(k, true)}
         ${evs.slice(0, 3).map((e) => `<button class="mev ek-${e.kind} ${e.done ? "is-done" : ""}" data-ev-edit="${e.id}">${e.all_day ? "" : `<b>${eventTime(e)}</b> `}${workerById(e.worker_id) ? `${esc(firstName(workerById(e.worker_id).name))}: ` : ""}${esc(custName(customerById(e.customer_id)) !== "Unnamed customer" ? custName(customerById(e.customer_id)) : e.title || EVENT_KIND[e.kind])}</button>`).join("")}
         ${evs.length > 3 ? `<span class="more">+${evs.length - 3} more</span>` : ""}
       </div>`;
@@ -1814,6 +1816,7 @@ function viewCalendar() {
       ${whoFilter()}
       <div class="legend"><span class="chip ek-quote_visit">Quote visit</span><span class="chip ek-job">Job</span><span class="chip ek-callback">Call back</span></div>
       <div class="mgrid">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<div class="mhead">${d}</div>`).join("")}${cells}</div>
+      <p class="muted small" id="wx-note" style="margin-top:12px"></p>
       ${feedCard}`);
   }
 
@@ -1824,7 +1827,7 @@ function viewCalendar() {
   const agenda = days.map((k) => {
     const evs = (byDay[k] || []).sort(sortDay);
     return `<div class="aday" id="d-${k}">
-      <div class="aday-head"><h3>${prettyDay(k)}</h3><button class="btn ghost small" data-new-event="1" data-day="${k}" aria-label="Add booking on ${prettyDay(k, true)}">${I.plus}</button></div>
+      <div class="aday-head"><h3>${prettyDay(k)}</h3>${wxSlot(k)}<button class="btn ghost small" data-new-event="1" data-day="${k}" aria-label="Add booking on ${prettyDay(k, true)}">${I.plus}</button></div>
       ${evs.length ? `<div class="list">${evs.map((e) => eventCard(e)).join("")}</div>` : `<p class="free">Nothing booked</p>`}
     </div>`;
   }).join("");
@@ -1833,7 +1836,119 @@ function viewCalendar() {
     ${whoFilter()}
     ${weekBar(strip)}
     <div class="agenda">${agenda}</div>
+    <p class="muted small" id="wx-note" style="margin-top:14px"></p>
     ${feedCard}`);
+}
+
+// ---------- weather ----------
+// The place and its forecast stay on this device. The `weather` function fetches the forecast and stores nothing.
+const WX_ICON = (() => {
+  const svg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const cloud = '<path d="M7 16a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17 9.200a3.4 3.4 0 0 1 0 6.800z"/>';
+  return {
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.600l1.4 1.400M17 17l1.4 1.400M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
+    part: svg('<path d="M8 3v1.500M3 8h1.500M4.5 4.500l1 1M12.5 4.500l-1 1M5.2 10.500A3.4 3.4 0 0 1 11 6.7"/><path d="M9 19.500a3.4 3.4 0 0 1-.3-6.8 4.7 4.7 0 0 1 9 1 2.9 2.9 0 0 1 0 5.800z"/>'),
+    cloud: svg('<g transform="translate(0 1.5)">' + cloud + "</g>"),
+    showers: svg('<g transform="translate(0 -1.5)">' + cloud + '</g><path d="M10 18l-.7 2M14.5 18l-.7 2"/>'),
+    rain: svg('<g transform="translate(0 -2)">' + cloud + '</g><path d="M8 17l-1.3 4M12.3 17 11 21M16.6 17l-1.3 4"/>'),
+    snow: svg('<g transform="translate(0 -2)">' + cloud + '</g><path d="M8 18v.01M12 18v.01M16 18v.01M10 21v.01M14 21v.01" stroke-width="2.4"/>'),
+    thunder: svg('<g transform="translate(0 -2)">' + cloud + '</g><path d="M12.5 14.5 10 18.300h3.500L11.5 22"/>'),
+    fog: svg('<path d="M4 8h13M7 12h13M4 16h11M18 16h2"/>'),
+  };
+})();
+const WX_WORD = { sun: "Sunny", part: "Sunny spells", cloud: "Cloudy", showers: "Light rain", rain: "Rain", snow: "Snow or sleet", thunder: "Thunder", fog: "Fog" };
+const WX_WINDY = 25; // mph at which wind is picked out
+const wx = { spot: null, data: null, error: false, busy: false };
+try { Object.assign(wx, JSON.parse(store.get("foner.weather") || "{}")); } catch { /* start fresh */ }
+const saveWx = () => store.set("foner.weather", JSON.stringify({ spot: wx.spot, data: wx.data }));
+const wxDays = () => (wx.data?.days || []).filter((d) => d.day >= todayKey()).slice(0, 7);
+const wxRain = (d) => (d.rain >= 0.2 ? `${d.rain < 1 ? "<1" : Math.round(d.rain)}mm` : "Dry");
+const wxSay = (d) => `${WX_WORD[d.sky]}, ${d.temp} degrees, ${d.rain >= 0.2 ? `${d.rain} millimetres of rain` : "dry"}, wind ${d.wind} miles an hour`;
+const wxSlot = (k, small = false) => `<span class="wx" data-wx="${k}" ${small ? "data-small" : ""}></span>`;
+
+function weatherCard() {
+  const head = (extra = "") => `<div class="section-head"><h2 id="wx-h">Weather</h2>${extra}</div>`;
+  if (!wx.spot) return `${head()}<div class="card panel-pad stack"><p class="small">See the next 7 days where you work, here and in your calendar.</p>
+      <div class="ns-acts"><button class="btn primary" data-wx-here>${I.map}Use my location</button><button class="btn" data-wx-type>Type a town or postcode</button></div></div>`;
+  const change = `<button class="link small" data-wx-type aria-label="Change weather location from ${esc(wx.spot.name || "your area")}">${esc(wx.spot.name || "Your area")}, change</button>`;
+  const days = wxDays();
+  if (!days.length) return `${head(change)}<div class="card panel-pad"><p class="small muted">${wx.error ? 'Couldn\'t get the forecast. <button class="link" data-wx-again>Try again</button>' : "Getting the forecast"}</p></div>`;
+  return `${head(change)}<div class="card wx-card"><ol class="wx-week">${days.map((d) => {
+    const date = new Date(`${d.day}T12:00:00Z`), wd = (weekday) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday }).format(date);
+    return `<li><span class="sr-only">${d.day === todayKey() ? "Today" : wd("long")}: ${wxSay(d)}</span>
+      <span aria-hidden="true" class="wx-d">${d.day === todayKey() ? "Today" : wd("short")}</span><span aria-hidden="true" class="wx-i wx-${d.sky}">${WX_ICON[d.sky]}</span>
+      <span aria-hidden="true" class="wx-t">${d.temp}°</span><span aria-hidden="true" class="wx-r ${d.rain >= 0.2 ? "wet" : ""}">${wxRain(d)}</span>
+      <span aria-hidden="true" class="wx-w ${d.wind >= WX_WINDY ? "windy" : ""}">${d.wind}mph</span></li>`;
+  }).join("")}</ol>
+    <p class="muted wx-by">Highest temperature, rain and strongest wind, 6am to 7pm. Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).</p></div>`;
+}
+
+// Fills the weather into whatever screen is showing, without redrawing the rest of it
+function paintWeather() {
+  const box = document.getElementById("wx-home");
+  if (box) box.innerHTML = weatherCard();
+  const by = Object.fromEntries(wxDays().map((d) => [d.day, d]));
+  document.querySelectorAll("[data-wx]").forEach((el) => {
+    const d = by[el.dataset.wx];
+    el.innerHTML = !d ? "" : `<span class="sr-only">${wxSay(d)}</span><span aria-hidden="true" class="wx-in"><span class="wx-${d.sky}">${WX_ICON[d.sky]}</span>${d.temp}°${
+      "small" in el.dataset ? "" : ` <span class="${d.rain >= 0.2 ? "wet" : ""}">${wxRain(d)}</span> <span class="${d.wind >= WX_WINDY ? "windy" : ""}">${d.wind}mph</span>`}</span>`;
+  });
+  const note = document.getElementById("wx-note");
+  if (note) note.innerHTML = !wx.spot ? `<button class="link" data-wx-here>Show the weather for your area</button>`
+    : wxDays().length ? `Weather for ${esc(wx.spot.name || "your area")}. Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). <button class="link" data-wx-type>Change place</button>` : "";
+}
+async function showWeather(force = false) {
+  paintWeather();
+  if (!wx.spot || wx.busy || (!force && wx.error && Date.now() - wx.error < 60000) || (wx.data && wx.data.until > Date.now())) return;
+  wx.busy = true;
+  const spot = wx.spot;
+  try {
+    const data = await billingFn("weather", { action: "forecast", lat: spot.lat, lon: spot.lon });
+    if (wx.spot === spot) { wx.data = data; wx.error = false; if (!spot.name) spot.name = data.place; saveWx(); }
+  } catch (e) { console.error(e); wx.error = Date.now(); }
+  wx.busy = false;
+  if (wx.spot !== spot) return showWeather(true); // the place changed while this was loading
+  paintWeather();
+}
+function setSpot(spot) {
+  // About a kilometre is plenty for a forecast, so never keep anything closer
+  Object.assign(wx, { spot: { name: spot.name || null, lat: Number(spot.lat.toFixed(2)), lon: Number(spot.lon.toFixed(2)) }, data: null, error: false });
+  saveWx(); showWeather(true);
+}
+function findMe(btn) {
+  if (!navigator.geolocation) return placeSheet("This device can't share its location.");
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.textContent = "Finding you";
+  navigator.geolocation.getCurrentPosition(
+    (p) => { document.querySelector(".scrim")?.remove(); setSpot({ lat: p.coords.latitude, lon: p.coords.longitude }); },
+    (e) => { btn.disabled = false; btn.innerHTML = label; document.querySelector(".scrim")?.remove(); placeSheet(e.code === 1 ? "foner isn't allowed to see your location. You can change that in your phone's settings, or type it here." : "Couldn't find where you are. Type it here instead."); },
+    { timeout: 12000, maximumAge: 600000 },
+  );
+}
+function placeSheet(why = "") {
+  openSheet({
+    title: "Where do you work?", intro: why || "This is only used to get your weather.",
+    body: `${fld("Town or postcode", '<input class="input" name="q" maxlength="60" autocomplete="off" required>')}<div id="wx-picks" class="stack" role="status"></div>
+      ${why ? "" : `<div><button type="button" class="btn small" data-wx-here>${I.map}Use my location</button></div>`}`,
+    submit: "Show weather",
+    onSubmit: async (fd) => {
+      const picks = document.getElementById("wx-picks");
+      try {
+        const { places } = await billingFn("weather", { action: "find", q: String(fd.get("q")) });
+        if (places.length === 1) { setSpot(places[0]); return true; }
+        picks.innerHTML = `<p class="small">Which one?</p>${places.map((p) => `<button type="button" class="btn" data-wx-pick="${esc(JSON.stringify(p))}">${esc(p.name)}${p.area ? `, ${esc(p.area)}` : ""}</button>`).join("")}`;
+      } catch (e) { picks.innerHTML = `<p class="small danger">${esc(e.message)}</p>`; }
+      return false;
+    },
+  });
+}
+function wxClick(t) {
+  const d = t.dataset;
+  if ("wxHere" in d) { findMe(t); return true; }
+  if ("wxType" in d) { placeSheet(); return true; }
+  if ("wxAgain" in d) { t.disabled = true; showWeather(true); return true; }
+  if (d.wxPick) { document.querySelector(".scrim")?.remove(); setSpot(JSON.parse(d.wxPick)); return true; }
+  return false;
 }
 
 // ---------- Money ----------
@@ -2563,6 +2678,7 @@ async function route() {
   if (page === "billing") renderBillingCard();
   if (page === "payments" && invoicing()) renderCardStatus();
   if (!page) renderWebHome();
+  if (!page || page === "calendar") showWeather();
   if (CUST_VIEWS.includes(page)) store.set("foner.custview", page);
   // A "needs a price" notification opens straight on the Add price sheet
   if (page === "jobs" && id && action === "price") {
@@ -2857,8 +2973,9 @@ async function routeWorker(hash, my) {
       const byDay = {};
       for (const e of data) for (const d of eventDays(e)) (byDay[d] ||= []).push(e);
       html = workerShell("diary", `<h1 style="margin-bottom:14px">${esc(firstName(state.worker.name))}'s jobs</h1>${weekBar(weekStrip(days, byDay))}
-        <div class="agenda">${days.map((k) => `<div class="aday" id="d-${k}"><div class="aday-head"><h3>${prettyDay(k)}</h3></div>
-          ${byDay[k] ? `<div class="list">${byDay[k].map(workerCard).join("")}</div>` : '<p class="free">Nothing booked</p>'}</div>`).join("")}</div>`);
+        <div class="agenda">${days.map((k) => `<div class="aday" id="d-${k}"><div class="aday-head"><h3>${prettyDay(k)}</h3>${wxSlot(k)}</div>
+          ${byDay[k] ? `<div class="list">${byDay[k].map(workerCard).join("")}</div>` : '<p class="free">Nothing booked</p>'}</div>`).join("")}</div>
+        <p class="muted small" id="wx-note" style="margin-top:14px"></p>`);
     }
   }
   if (my !== routing) return;
@@ -2866,6 +2983,7 @@ async function routeWorker(hash, my) {
   app.innerHTML = html;
   if (desktop.matches) window.scrollTo(0, same ? y : 0); else document.getElementById("main").scrollTop = same ? y : 0;
   route.lastHash = hash;
+  showWeather();
 }
 
 // ---------- billing (Stripe) ----------
@@ -3092,6 +3210,7 @@ document.addEventListener("click", async (e) => {
     if (state.noSignal) await retryStart(); else await route();
     return;
   }
+  if (wxClick(t)) return;
   if (await crmClick(t, e)) return;
   if (await docClick(t)) return;
   if (await teamClick(t)) return;
