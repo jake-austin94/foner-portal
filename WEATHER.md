@@ -7,6 +7,4 @@ The next 7 days on the home screen, and each day's weather in the calendar and a
 - **Place names** come from postcodes.io.
 - **Each day** covers 6am to 7pm: highest temperature, total rain, strongest wind (steady wind, not gusts).
 
-Only the businesses in `WX_FOR` (`app.js`) see it for now.
-
 No keys, no database changes. To go live: deploy `weather`, then merge.

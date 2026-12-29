@@ -1858,9 +1858,6 @@ const WX_ICON = (() => {
   };
 })();
 const WX_WORD = { sun: "Sunny", part: "Sunny spells", cloud: "Cloudy", showers: "Light rain", rain: "Rain", snow: "Snow or sleet", thunder: "Thunder", fog: "Fog" };
-// Being tried by one business first. To give it to everyone, make this return true.
-const WX_FOR = ["The Roof & Render Cleaning Company"];
-const weatherOn = () => WX_FOR.includes(state.worker ? state.worker.business : client()?.business_name);
 const WX_WINDY = 25; // mph at which wind is picked out
 const wx = { spot: null, data: null, error: false, busy: false };
 try { Object.assign(wx, JSON.parse(store.get("foner.weather") || "{}")); } catch { /* start fresh */ }
@@ -1871,8 +1868,8 @@ const wxSay = (d) => `${WX_WORD[d.sky]}, ${d.temp} degrees, ${d.rain >= 0.2 ? `$
 const wxSlot = (k, small = false) => `<span class="wx" data-wx="${k}" ${small ? "data-small" : ""}></span>`;
 
 // The forecast's licence needs this credit. It can sit on a page of its own, as long as that's easy to find.
-const wxCredit = () => (!weatherOn() ? "" : `<section class="section"><div class="section-head"><h2>Credits</h2></div>
-      <div class="card panel-pad"><p class="small">Weather is based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></div></section>`);
+const wxCredit = () => `<section class="section"><div class="section-head"><h2>Credits</h2></div>
+      <div class="card panel-pad"><p class="small">Weather is based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></div></section>`;
 
 function weatherCard() {
   const head = (extra = "") => `<div class="section-head"><h2 id="wx-h">Weather</h2>${extra}</div>`;
@@ -1893,7 +1890,6 @@ function weatherCard() {
 
 // Fills the weather into whatever screen is showing, without redrawing the rest of it
 function paintWeather() {
-  if (!weatherOn()) return;
   const box = document.getElementById("wx-home");
   if (box) box.innerHTML = weatherCard();
   const by = Object.fromEntries(wxDays().map((d) => [d.day, d]));
@@ -1907,7 +1903,6 @@ function paintWeather() {
     : wxDays().length ? `Weather for ${esc(wx.spot.name || "your area")}. <button class="link" data-wx-type>Change place</button>` : "";
 }
 async function showWeather(force = false) {
-  if (!weatherOn()) return;
   paintWeather();
   if (!wx.spot || wx.busy || (!force && wx.error && Date.now() - wx.error < 60000) || (wx.data && wx.data.until > Date.now())) return;
   wx.busy = true;
